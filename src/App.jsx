@@ -236,6 +236,24 @@ function PromptDialog({ message, placeholder, okLabel, onOk, onCancel }) {
   );
 }
 
+function TextPromptDialog({ message, placeholder, okLabel, onOk, onCancel, initial = '' }) {
+  const { t } = useLang();
+  const [val, setVal] = useState(initial);
+  const go = () => onOk(val.trim());
+  return (
+    <Modal onClose={onCancel}>
+      <p className="dlgmsg">{message}</p>
+      <input type="tel" value={val} onChange={(e) => setVal(e.target.value)}
+        placeholder={placeholder} autoFocus
+        onKeyDown={(e) => { if (e.key === 'Enter') go(); }} />
+      <div className="btnrow">
+        <button onClick={go}>{okLabel || t('save')}</button>
+        <button className="ghost" onClick={onCancel}>{t('cancel')}</button>
+      </div>
+    </Modal>
+  );
+}
+
 /* ================= Auth ================= */
 
 function AuthScreen({ onDone }) {
@@ -268,6 +286,11 @@ function LoginForm({ onDone }) {
   const [pass, setPass] = useState('');
   const [err, setErr] = useState('');
   const [busy, setBusy] = useState(false);
+  const [fid, setFid] = useState('');
+  const [found, setFound] = useState(null);
+  const [findErr, setFindErr] = useState('');
+  const [finding, setFinding] = useState(false);
+  const [picked, setPicked] = useState('');
   const go = async (e) => {
     e.preventDefault();
     setErr(''); setBusy(true);
@@ -275,18 +298,54 @@ function LoginForm({ onDone }) {
     catch (e2) { setErr(e2.message); }
     setBusy(false);
   };
+  const find = async () => {
+    setFindErr(''); setFound(null); setPicked(''); setFinding(true);
+    try {
+      const r = await api.findMyMesses(fid);
+      setFound(r);
+      if (!r.length) setFindErr(t('noMessFound'));
+    } catch (e2) { setFindErr(e2.message); }
+    setFinding(false);
+  };
+  const pick = (m) => {
+    setCode(m.join_code);
+    if (m.username) setUser(m.username);
+    setPicked(m.mess_name);
+  };
   if (forgot) return <ForgotForm onBack={() => setForgot(false)} />;
   return (
     <form className="card" onSubmit={go}>
+      {picked && <p className="msg">🏠 {picked} — {t('codeFilled')}</p>}
       <label>{t('messCode')}<input value={code} onChange={(e) => setCode(e.target.value)}
         placeholder={t('messCodePh')} autoCapitalize="characters" /></label>
-      <label>{t('username')}<input value={user} onChange={(e) => setUser(e.target.value)}
+      <label>{t('usernameOrPhone')}<input value={user} onChange={(e) => setUser(e.target.value)}
         placeholder={t('yourUsername')} /></label>
       <label>{t('password')}<input type="password" value={pass}
         onChange={(e) => setPass(e.target.value)} placeholder="••••••" /></label>
       {err && <p className="err">{err}</p>}
       <button disabled={busy}>{busy ? t('loggingIn') : t('login')}</button>
       <p className="hint">{t('messCodeHint')}</p>
+      <div className="findmess">
+        <p className="hint">{t('findMessHint')}</p>
+        <div className="btnrow">
+          <input value={fid} onChange={(e) => setFid(e.target.value)}
+            placeholder={t('usernameOrPhone')} style={{ flex: 1 }} />
+          <button type="button" className="ghost" disabled={finding || !fid.trim()}
+            onClick={find}>{finding ? t('finding') : t('findMessBtn')}</button>
+        </div>
+        {findErr && <p className="err">{findErr}</p>}
+        {found && found.length > 0 && (<>
+          <p className="hint">{t('messFoundPick')}</p>
+          {found.map((m, i) => (
+            <button type="button" className="ghost" key={i}
+              style={{ display: 'block', width: '100%', marginTop: 6, textAlign: 'left' }}
+              onClick={() => pick(m)}>
+              🏠 <b>{m.mess_name}</b> · {t('messCodeLabel')} <b>{m.join_code}</b>
+              {m.username ? ` · ${m.username}` : ''}
+            </button>
+          ))}
+        </>)}
+      </div>
       <p className="hint"><a href="#" onClick={(e) => { e.preventDefault(); setForgot(true); }}>
         {t('forgotPw')}</a> {t('forgotHint')}</p>
     </form>
@@ -333,6 +392,7 @@ function SignupForm({ onDone }) {
   const [name, setName] = useState('');
   const [user, setUser] = useState('');
   const [pass, setPass] = useState('');
+  const [phone, setPhone] = useState('');
   const [err, setErr] = useState('');
   const [busy, setBusy] = useState(false);
   const [pending, setPending] = useState(null);
@@ -341,7 +401,7 @@ function SignupForm({ onDone }) {
     setErr(''); setBusy(true);
     try {
       const res = await api.signupAdmin(
-        { messName: mess, username: user, password: pass, displayName: name });
+        { messName: mess, username: user, password: pass, displayName: name, phone });
       localStorage.setItem('mh_token', res.token);
       const code = await api.getRecoveryCode();
       setPending({ res, code });
@@ -364,6 +424,8 @@ function SignupForm({ onDone }) {
         placeholder={t('messNamePh')} /></label>
       <label>{t('yourName')}<input value={name} onChange={(e) => setName(e.target.value)}
         placeholder={t('adminNamePh')} /></label>
+      <label>{t('phone')}<input type="tel" value={phone} onChange={(e) => setPhone(e.target.value)}
+        placeholder={t('phonePh')} /></label>
       <label>{t('username')}<input value={user} onChange={(e) => setUser(e.target.value)}
         placeholder={t('min3')} /></label>
       <label>{t('password')}<input type="password" value={pass}
@@ -1136,17 +1198,24 @@ function MemberManager({ session, onDone }) {
   const { t } = useLang();
   const [list, setList] = useState([]);
   const [u, setU] = useState(''); const [p, setP] = useState(''); const [n, setN] = useState('');
+  const [ph, setPh] = useState('');
   const [msg, setMsg] = useState('');
   const [err, setErr] = useState('');
   const [confirmActive, setConfirmActive] = useState(null);
   const [confirmRole, setConfirmRole] = useState(null);
   const [promptPw, setPromptPw] = useState(null);
+  const [promptPhone, setPromptPhone] = useState(null);
   const load = () => api.members().then(setList).catch(() => {});
   useEffect(() => { load(); }, []);
   const add = async (e) => {
     e.preventDefault(); setMsg(''); setErr('');
-    try { await api.addMember(u, p, n); setU(''); setP(''); setN(''); load(); onDone(); setMsg(t('memberAdded')); }
+    try { await api.addMember(u, p, n, ph); setU(''); setP(''); setN(''); setPh(''); load(); onDone(); setMsg(t('memberAdded')); }
     catch (e2) { setMsg(t('errPrefix') + e2.message); }
+  };
+  const savePhone = async (np) => {
+    const m = promptPhone; setPromptPhone(null); setErr('');
+    try { await api.setMemberPhone(m.id, np); load(); setMsg(t('phoneSaved')); }
+    catch (e2) { setErr(e2.message); }
   };
   const toggleActive = async () => {
     const m = confirmActive; setConfirmActive(null); setErr('');
@@ -1179,6 +1248,7 @@ function MemberManager({ session, onDone }) {
       <h3>{t('newMember')}</h3>
       <label>{t('thName')}<input value={n} onChange={(e) => setN(e.target.value)} required placeholder={t('memberNamePh')} /></label>
       <label>{t('username')}<input value={u} onChange={(e) => setU(e.target.value)} required placeholder={t('forLoginPh')} /></label>
+      <label>{t('phone')}<input type="tel" value={ph} onChange={(e) => setPh(e.target.value)} placeholder={t('phonePh')} /></label>
       <label>{t('password')}<input value={p} onChange={(e) => setP(e.target.value)} required placeholder={t('tellMemberPh')} /></label>
       <button>{t('add')}</button>
       {msg && <p className="msg">{msg}</p>}
@@ -1191,8 +1261,11 @@ function MemberManager({ session, onDone }) {
             {m.role === 'admin' && ' 👑'}
             {m.active === false && <span className="badge">{t('inactiveBadge')}</span>}
             {isSelf(m) && <small>{t('youSuffix')}</small>}<br />
-            <small>{m.username} · {m.role === 'admin' ? t('admin') : t('member')}</small></div>
+            <small>{m.username} · {m.role === 'admin' ? t('admin') : t('member')}{m.phone ? ` · 📞 ${m.phone}` : ''}</small></div>
           <div className="btnrow">
+            {(session.user.role === 'admin' || isSelf(m)) && (
+              <button className="ghost sm" onClick={() => setPromptPhone(m)}>{t('phoneBtn')}</button>
+            )}
             {!isSelf(m) && m.role === 'member' && m.active !== false && (
               <button className="ghost sm" onClick={() => setConfirmRole({ m, role: 'admin' })}>{t('makeAdmin')}</button>
             )}
@@ -1232,6 +1305,11 @@ function MemberManager({ session, onDone }) {
       <PromptDialog message={t('newPwFor', { name: promptPw.display_name })}
         placeholder={t('newPwPh')} okLabel={t('changeTo')}
         onOk={reset} onCancel={() => setPromptPw(null)} />
+    )}
+    {promptPhone && (
+      <TextPromptDialog message={t('setPhoneFor', { name: promptPhone.display_name })}
+        placeholder={t('phonePh')} okLabel={t('save')} initial={promptPhone.phone || ''}
+        onOk={savePhone} onCancel={() => setPromptPhone(null)} />
     )}
   </>);
 }

@@ -318,6 +318,113 @@ async function claimJoinCode(db, messId) {
   throw new Error('মেস কোড বানানো যাচ্ছে না, আবার চেষ্টা করো');
 }
 
+// ---------- ফোন / ইউজারনেম লুকআপ (মেস কোড খোঁজা) ----------
+
+// বাংলা ডিজিট → ইংরেজি, +880 → 0 ফরম্যাটে ফোন normalize।
+export function normPhone(s) {
+  let d = String(s || '')
+    .replace(/[০-৯]/g, (c) => String(BN_DIGITS.indexOf(c)))
+    .replace(/\D/g, '');
+  if (d.startsWith('880')) d = '0' + d.slice(3);
+  return d;
+}
+
+export function validPhone(s) {
+  if (!s || !String(s).trim()) return true; // ফোন ঐচ্ছিক
+  const d = normPhone(s);
+  return d.length >= 10 && d.length <= 13;
+}
+
+function isPhoneLike(s) {
+  const raw = String(s || '').trim();
+  if (!raw || !/^\+?[\d\s-]+$/.test(raw)) return false;
+  const d = normPhone(raw);
+  return d.length >= 10 && d.length <= 13;
+}
+
+const normUserKey = (s) => String(s || '').trim().toLowerCase();
+
+// loginLookup/{key} doc: { entries: [{messId, userId}] } — key হলো
+// 'ph_<ফোন>' বা 'un_<ইউজারনেম-lowercase>'। একই ফোন/ইউজারনেম একাধিক
+// মেসে থাকতে পারে, তাই entries array।
+async function upsertLookup(db, key, entry) {
+  const ref = doc(db, 'loginLookup', key);
+  await runTransaction(db, async (tx) => {
+    const snap = await tx.get(ref);
+    let entries = snap.exists() ? snap.data().entries || [] : [];
+    entries = entries.filter(
+      (e) => !(e.messId === entry.messId && e.userId === entry.userId),
+    );
+    entries.push(entry);
+    tx.set(ref, { entries: entries.slice(-20) });
+  });
+}
+
+async function removeLookup(db, key, messId, userId) {
+  const ref = doc(db, 'loginLookup', key);
+  await runTransaction(db, async (tx) => {
+    const snap = await tx.get(ref);
+    if (!snap.exists()) return;
+    const entries = (snap.data().entries || []).filter(
+      (e) => !(e.messId === messId && e.userId === userId),
+    );
+    tx.set(ref, { entries });
+  });
+}
+
+// ইউজারের ইউজারনেম + ফোন দুটোর জন্যই lookup entry হালনাগাদ রাখে।
+// ব্যর্থ হলে মূল কাজ (signup/login) আটকায় না — তাই catch ভেতরে।
+async function syncLoginLookup(db, { messId, userId, username, phone }) {
+  const entry = { messId, userId };
+  try {
+    if (username) await upsertLookup(db, 'un_' + normUserKey(username), entry);
+    const ph = normPhone(phone);
+    if (ph.length >= 10) await upsertLookup(db, 'ph_' + ph, entry);
+  } catch {
+    // lookup ব্যর্থ = শুধু খোঁজার সুবিধা কাজ করবে না, অ্যাকাউন্ট ঠিক থাকবে
+  }
+}
+
+// ইউজারনেম বা ফোন নাম্বার দিয়ে মেস খোঁজা (লগইনের আগে, পাসওয়ার্ড ছাড়া
+// শুধু মেসের নাম + কোড + ইউজারনেম দেখায় — ভেতরে ঢুকতে পাসওয়ার্ড লাগবেই)।
+export async function findMyMesses(idValue) {
+  const db = getDb();
+  const keys = [];
+  if (isPhoneLike(idValue)) keys.push('ph_' + normPhone(idValue));
+  keys.push('un_' + normUserKey(idValue));
+  const seen = new Set();
+  const out = [];
+  for (const k of keys) {
+    const snap = await getDoc(doc(db, 'loginLookup', k));
+    if (!snap.exists()) continue;
+    for (const e of snap.data().entries || []) {
+      const uid = e.messId + ':' + e.userId;
+      if (seen.has(uid)) continue;
+      seen.add(uid);
+      const mSnap = await getDoc(doc(db, 'messes', e.messId));
+      if (!mSnap.exists()) continue;
+      const uSnap = await getDoc(doc(db, 'messes', e.messId, 'users', e.userId));
+      out.push({
+        mess_name: mSnap.data().name,
+        join_code: mSnap.data().joinCode,
+        username: uSnap.exists() ? uSnap.data().username : '',
+        display_name: uSnap.exists() ? uSnap.data().displayName : '',
+      });
+    }
+  }
+  return out;
+}
+
+async function findUserByPhone(db, messId, phone) {
+  const ph = normPhone(phone);
+  if (ph.length < 10) return null;
+  const q = query(usersCol(db, messId), where('phone', '==', ph), limit(1));
+  const snap = await getDocs(q);
+  if (snap.empty) return null;
+  const d = snap.docs[0];
+  return { id: d.id, ...d.data() };
+}
+
 async function findUserByName(db, messId, username) {
   const q = query(
     usersCol(db, messId),
@@ -335,6 +442,7 @@ function publicUser(u) {
     id: u.id,
     display_name: u.displayName,
     username: u.username,
+    phone: u.phone || '',
     role: u.role,
     active: u.active !== false,
   };
@@ -353,13 +461,15 @@ async function createSession(db, messId, userId) {
 
 // ---------- auth ----------
 
-export async function signupAdmin({ messName, username, password, displayName }) {
+export async function signupAdmin({ messName, username, password, displayName, phone }) {
   const db = getDb();
   if (!messName || messName.trim().length < 2) throw new Error('মেসের নাম দাও');
   if (!username || username.trim().length < 3)
     throw new Error('ইউজারনেম কমপক্ষে ৩ অক্ষরের হতে হবে');
   if (!password || password.length < 4)
     throw new Error('পাসওয়ার্ড কমপক্ষে ৪ অক্ষরের হতে হবে');
+  if (!validPhone(phone)) throw new Error('সঠিক ফোন নাম্বার দাও');
+  const ph = normPhone(phone);
 
   const messId = newId();
   const userId = newId();
@@ -375,6 +485,7 @@ export async function signupAdmin({ messName, username, password, displayName })
     username: username.trim(),
     passwordHash: await sha256Hex(password),
     displayName: (displayName || '').trim(),
+    phone: ph,
     role: 'admin',
     recoveryCodeHash: null,
     createdAt: Timestamp.now(),
@@ -391,12 +502,19 @@ export async function signupAdmin({ messName, username, password, displayName })
   await batch.commit();
 
   const token = await createSession(db, messId, userId);
+  await syncLoginLookup(db, {
+    messId,
+    userId,
+    username: username.trim(),
+    phone: ph,
+  });
   return {
     token,
     user: {
       id: userId,
       display_name: (displayName || '').trim(),
       username: username.trim(),
+      phone: ph,
       role: 'admin',
     },
     mess: { id: messId, name: messName.trim(), join_code: code },
@@ -410,13 +528,23 @@ export async function login(joinCode, username, password) {
   if (!cSnap.exists()) throw new Error('ভুল মেস কোড');
   const messId = cSnap.data().messId;
 
-  const u = await findUserByName(db, messId, username || '');
+  // একই ঘরে ইউজারনেম বা ফোন নাম্বার — দুটো দিয়েই লগইন চলে।
+  let u = await findUserByName(db, messId, username || '');
+  if (!u && isPhoneLike(username)) u = await findUserByPhone(db, messId, username);
   if (!u || u.passwordHash !== (await sha256Hex(password || '')))
     throw new Error('ভুল ইউজারনেম বা পাসওয়ার্ড');
   if (u.active === false)
     throw new Error('এই অ্যাকাউন্ট নিষ্ক্রিয় করা হয়েছে — অ্যাডমিনের সাথে যোগাযোগ করো');
 
   const token = await createSession(db, messId, u.id);
+  // পুরনো অ্যাকাউন্টের lookup entry না থাকলে লগইনের সময় বানিয়ে দেয়
+  // (ফোন থাকলে ফোন-lookup-ও চালু হয়ে যায়)।
+  await syncLoginLookup(db, {
+    messId,
+    userId: u.id,
+    username: u.username,
+    phone: u.phone,
+  });
   const mSnap = await getDoc(doc(db, 'messes', messId));
   if (!mSnap.exists()) throw new Error('ভুল মেস কোড');
   const m = mSnap.data();
@@ -445,13 +573,15 @@ export async function members() {
   return snap.docs.map((d) => publicUser({ id: d.id, ...d.data() }));
 }
 
-export async function addMember(username, password, displayName) {
+export async function addMember(username, password, displayName, phone) {
   const { db, token, me, mess } = await sessionCtx();
   requireAdmin(me);
   if (!username || username.trim().length < 3)
     throw new Error('ইউজারনেম কমপক্ষে ৩ অক্ষরের হতে হবে');
   if (!password || password.length < 4)
     throw new Error('পাসওয়ার্ড কমপক্ষে ৪ অক্ষরের হতে হবে');
+  if (!validPhone(phone)) throw new Error('সঠিক ফোন নাম্বার দাও');
+  const ph = normPhone(phone);
   if (await findUserByName(db, mess.id, username))
     throw new Error('এই ইউজারনেমটি ইতিমধ্যে আছে');
 
@@ -459,17 +589,48 @@ export async function addMember(username, password, displayName) {
     username: username.trim(),
     passwordHash: await sha256Hex(password),
     displayName: (displayName || '').trim(),
+    phone: ph,
     role: 'member',
     recoveryCodeHash: null,
     createdAt: Timestamp.now(),
     tok: token,
   });
+  await syncLoginLookup(db, {
+    messId: mess.id,
+    userId: ref.id,
+    username: username.trim(),
+    phone: ph,
+  });
   return {
     id: ref.id,
     display_name: (displayName || '').trim(),
     username: username.trim(),
+    phone: ph,
     role: 'member',
   };
+}
+
+// ফোন নাম্বার যোগ/বদল — অ্যাডমিন যেকোনো মেম্বারের, মেম্বার নিজেরটা।
+// পুরনো মেসে ফোন ছিল না, তাই এখান থেকেই প্রথমবার যোগ করা যাবে।
+export async function setMemberPhone(userId, phone) {
+  const { db, token, me, mess } = await sessionCtx();
+  if (me.role !== 'admin' && userId !== me.id) throw new Error('FORBIDDEN');
+  if (!validPhone(phone)) throw new Error('সঠিক ফোন নাম্বার দাও');
+  const ph = normPhone(phone);
+  const ref = doc(db, 'messes', mess.id, 'users', userId);
+  const snap = await getDoc(ref);
+  if (!snap.exists()) throw new Error('NOT_FOUND');
+  const old = snap.data();
+  await updateDoc(ref, { phone: ph, tok: token });
+  const oldPh = normPhone(old.phone);
+  if (oldPh && oldPh !== ph)
+    await removeLookup(db, 'ph_' + oldPh, mess.id, userId).catch(() => {});
+  await syncLoginLookup(db, {
+    messId: mess.id,
+    userId,
+    username: old.username,
+    phone: ph,
+  });
 }
 
 // ---------- roles & active ----------

@@ -41,6 +41,19 @@ service cloud.firestore {
       allow update, delete: if false;
     }
 
+    // ---------- login lookup: ফোন/ইউজারনেম দিয়ে মেস কোড খোঁজা ----------
+    // doc id = 'ph_<ফোন>' বা 'un_<ইউজারনেম>', ভেতরে entries array
+    // ({messId, userId})। get খোলা — এটাই ফিচার (কোড+নাম দেখায়,
+    // ঢুকতে পাসওয়ার্ড লাগবেই)। entries-এর ভেতরের mess/user পড়াও
+    // আগের rules-এই খোলা (read: if true)।
+    match /loginLookup/{key} {
+      allow get: if true;
+      allow list: if false;
+      allow create, update: if request.resource.data.entries is list
+                            && request.resource.data.entries.size() <= 20;
+      allow delete: if false;
+    }
+
     // ---------- sessions: token-ই credential ----------
     match /sessions/{token} {
       allow get: if true; // random UUID, অনুমান করা যায় না
