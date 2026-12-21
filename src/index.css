@@ -316,3 +316,33 @@ hr { border: none; border-top: 1px solid var(--line); margin: 14px 0; }
   button { padding: 11px 16px; }
   .tbl { font-size: .86rem; }
 }
+
+/* ---------- App lock (হালকা, সহজ) ---------- */
+.lockwrap { display: flex; align-items: flex-start; justify-content: center; padding-top: 9vh; }
+.lockcard {
+  width: 100%; max-width: 380px; text-align: center;
+  background: var(--card); border: 1px solid var(--line);
+  border-radius: 26px; padding: 30px 24px 22px;
+  box-shadow: var(--shadow);
+  animation: lockIn .45s var(--ease) both;
+}
+.lockcard h2 { font-size: 1.35rem; margin-top: 12px; }
+.lockcard h3 { margin-top: 14px; }
+.lockcard form { text-align: left; }
+.lockring {
+  width: 76px; height: 76px; margin: 0 auto; border-radius: 50%;
+  background: linear-gradient(145deg, #fff1f2, #ffe4e6);
+  display: flex; align-items: center; justify-content: center;
+  animation: lockPop .5s var(--ease) both, lockFloat 3.2s ease-in-out .6s infinite;
+}
+.lockicon { font-size: 34px; line-height: 1; }
+.lockbtn { width: 100%; margin-top: 16px; padding: 14px 20px; font-size: 1rem; }
+.lockbtn2 { width: 100%; margin-top: 10px; padding: 12px 20px; }
+.lockshake { animation: lockShake .35s ease both; }
+@keyframes lockIn { from { opacity: 0; transform: translateY(14px); } to { opacity: 1; transform: none; } }
+@keyframes lockPop { 0% { transform: scale(.7); opacity: 0; } 60% { transform: scale(1.06); } 100% { transform: scale(1); opacity: 1; } }
+@keyframes lockFloat { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-4px); } }
+@keyframes lockShake { 0%, 100% { transform: none; } 25% { transform: translateX(-6px); } 75% { transform: translateX(6px); } }
+@media (prefers-reduced-motion: reduce) {
+  .lockcard, .lockring, .lockshake { animation: none; }
+}

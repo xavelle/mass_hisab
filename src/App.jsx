@@ -1,5 +1,6 @@
 import { useState, useEffect, Component, createContext, useContext } from 'react';
 import * as api from './lib/api';
+import * as lock from './lib/appLock';
 import { STR, catLabel } from './lib/strings';
 
 // YYYY-MM-DD → "১৪ অক্টোবর ২০২৬" / "14 Oct 2026"
@@ -83,10 +84,33 @@ export default function App() {
   const [session, setSession] = useState(loadSession);
   const [checking, setChecking] = useState(!!loadSession());
   const [splash, setSplash] = useState(true);
+  // অ্যাপ লক: সেশন থাকলে প্রতিবার খোলায় লক পাসওয়ার্ড; না থাকলে প্রথমে সেটআপ
+  const [locked, setLocked] = useState(() => {
+    const s0 = loadSession();
+    return !!(s0 && lock.getLock(s0)?.hash);
+  });
+  const [needsSetup, setNeedsSetup] = useState(() => {
+    const s0 = loadSession();
+    return !!(s0 && !lock.getLock(s0)?.hash);
+  });
 
   useEffect(() => {
     const t = setTimeout(() => setSplash(false), 2200);
     return () => clearTimeout(t);
+  }, []);
+
+  // ব্যাকগ্রাউন্ড থেকে ফিরলেও আবার লক (অ্যাপ আবার খোলার মতোই)
+  useEffect(() => {
+    let hiddenAt = 0;
+    const onVis = () => {
+      if (document.visibilityState === 'hidden') hiddenAt = Date.now();
+      else if (hiddenAt && Date.now() - hiddenAt > 3000) {
+        const s0 = loadSession();
+        if (s0 && lock.getLock(s0)?.hash) setLocked(true);
+      }
+    };
+    document.addEventListener('visibilitychange', onVis);
+    return () => document.removeEventListener('visibilitychange', onVis);
   }, []);
 
   useEffect(() => {
@@ -97,6 +121,8 @@ export default function App() {
         localStorage.removeItem('mh_session');
         localStorage.removeItem('mh_token');
         setSession(null);
+        setLocked(false);
+        setNeedsSetup(false);
         setChecking(false);
       });
   }, []);
@@ -105,12 +131,16 @@ export default function App() {
     localStorage.setItem('mh_token', res.token);
     localStorage.setItem('mh_session', JSON.stringify(res));
     setSession(res);
+    setLocked(false); // অ্যাকাউন্ট পাসওয়ার্ড দিয়েই ঢুকেছে
+    setNeedsSetup(!lock.getLock(res)?.hash);
   };
   const out = () => {
     api.logout();
     localStorage.removeItem('mh_session');
     localStorage.removeItem('mh_token');
     setSession(null);
+    setLocked(false);
+    setNeedsSetup(false);
   };
 
   return (
@@ -121,6 +151,12 @@ export default function App() {
         <div className="wrap"><p className="center"><CheckingText /></p></div>
       ) : !session ? (
         <ErrorBoundary key="auth"><AuthScreen onDone={done} /></ErrorBoundary>
+      ) : needsSetup ? (
+        <LockSetupScreen session={session} onDone={() => setNeedsSetup(false)} />
+      ) : locked ? (
+        <LockScreen session={session}
+          onUnlock={() => setLocked(false)}
+          onRecovered={(res) => { done(res); setNeedsSetup(true); }} />
       ) : (
         <ErrorBoundary key={session.token || 's'}>
           {session.user.role === 'admin'
@@ -129,6 +165,186 @@ export default function App() {
         </ErrorBoundary>
       )}
     </LangProvider>
+  );
+}
+
+/* ================= App lock (হালকা স্ক্রিন) ================= */
+
+function LockShell({ session, children }) {
+  const { t } = useLang();
+  return (
+    <div className="wrap lockwrap">
+      <div className="lockcard">
+        <div className="lockring"><span className="lockicon">🔒</span></div>
+        <h2>{t('lockTitle')}</h2>
+        <p className="dim">{t('lockHello', { name: session.user.display_name })}</p>
+        {children}
+        <p className="center"><LangToggle /></p>
+      </div>
+    </div>
+  );
+}
+
+function LockSetupScreen({ session, onDone }) {
+  const { t } = useLang();
+  const [pin, setPin] = useState('');
+  const [pin2, setPin2] = useState('');
+  const [err, setErr] = useState('');
+  const [fingerOk, setFingerOk] = useState(false);
+  const [useFinger, setUseFinger] = useState(false);
+  const [busy, setBusy] = useState(false);
+  useEffect(() => { lock.fingerprintAvailable().then(setFingerOk); }, []);
+  const go = async (e) => {
+    e.preventDefault(); setErr('');
+    if (pin.length < 4) { setErr(t('lockTooShort')); return; }
+    if (pin !== pin2) { setErr(t('lockMismatch')); return; }
+    setBusy(true);
+    try {
+      await lock.setPin(session, pin);
+      if (useFinger) {
+        try { await lock.enrollFingerprint(session); }
+        catch { /* ফিঙ্গারপ্রিন্ট না হলেও PIN সেট হয়ে গেছে */ }
+      }
+      onDone();
+    } catch (e2) { setErr(e2.message); setBusy(false); }
+  };
+  return (
+    <LockShell session={session}>
+      <h3>{t('lockSetupTitle')}</h3>
+      <p className="hint">{t('lockSetupHint')}</p>
+      <form onSubmit={go}>
+        <label>{t('lockPin')}<input type="password" value={pin} autoFocus
+          onChange={(e) => setPin(e.target.value)} placeholder="••••" /></label>
+        <label>{t('lockPinAgain')}<input type="password" value={pin2}
+          onChange={(e) => setPin2(e.target.value)} placeholder="••••" /></label>
+        {fingerOk && (
+          <label className="checkrow" style={{ marginTop: 12 }}>
+            <input type="checkbox" checked={useFinger}
+              onChange={(e) => setUseFinger(e.target.checked)} />
+            {t('lockFingerBtn')}
+          </label>
+        )}
+        {err && <p className="err">{err}</p>}
+        <button className="lockbtn" disabled={busy}>{t('lockSetBtn')}</button>
+      </form>
+    </LockShell>
+  );
+}
+
+function LockScreen({ session, onUnlock, onRecovered }) {
+  const { t } = useLang();
+  const [pin, setPin] = useState('');
+  const [err, setErr] = useState('');
+  const [shake, setShake] = useState(0);
+  const [forgot, setForgot] = useState(false);
+  const [acctPw, setAcctPw] = useState('');
+  const [busy, setBusy] = useState(false);
+  const hasFinger = lock.hasFingerprint(session);
+
+  const fail = (msg) => { setErr(msg); setShake((n) => n + 1); };
+  const go = async (e) => {
+    e.preventDefault(); setErr('');
+    if (await lock.verifyPin(session, pin)) onUnlock();
+    else { setPin(''); fail(t('lockWrong')); }
+  };
+  const finger = async () => {
+    setErr('');
+    try { await lock.unlockWithFingerprint(session); onUnlock(); }
+    catch { fail(t('lockFingerFail')); }
+  };
+  const recover = async (e) => {
+    e.preventDefault(); setErr(''); setBusy(true);
+    try {
+      const res = await api.login(session.mess.join_code, session.user.username, acctPw);
+      lock.clearLock(session);
+      onRecovered(res);
+    } catch (e2) { fail(e2.message); }
+    setBusy(false);
+  };
+
+  return (
+    <LockShell session={session}>
+      {!forgot ? (<>
+        <p className="hint">{t('lockEnterHint')}</p>
+        <form key={shake} className={shake ? 'lockshake' : ''} onSubmit={go}>
+          <label>{t('lockPin')}<input type="password" value={pin} autoFocus
+            onChange={(e) => setPin(e.target.value)} placeholder="••••" /></label>
+          {err && <p className="err">{err}</p>}
+          <button className="lockbtn">{t('lockUnlockBtn')}</button>
+        </form>
+        {hasFinger && (
+          <button className="ghost lockbtn2" onClick={finger}>{t('lockFingerUnlock')}</button>
+        )}
+        <p className="hint"><a href="#" onClick={(e) => { e.preventDefault(); setForgot(true); setErr(''); }}>
+          {t('lockForgot')}</a></p>
+      </>) : (<>
+        <p className="hint">{t('lockForgotHint')}</p>
+        <form onSubmit={recover}>
+          <label>{t('lockAccountPw')}<input type="password" value={acctPw} autoFocus
+            onChange={(e) => setAcctPw(e.target.value)} placeholder="••••••" /></label>
+          {err && <p className="err">{err}</p>}
+          <button className="lockbtn" disabled={busy}>{busy ? t('loading') : t('lockRecoverBtn')}</button>
+        </form>
+        <p className="hint"><a href="#" onClick={(e) => { e.preventDefault(); setForgot(false); setErr(''); }}>
+          {t('lockBack')}</a></p>
+      </>)}
+    </LockShell>
+  );
+}
+
+// হেডার থেকে লক সেটিংস: PIN বদল + ফিঙ্গারপ্রিন্ট চালু/বন্ধ
+function LockSettingsDialog({ session, onClose }) {
+  const { t } = useLang();
+  const [cur, setCur] = useState('');
+  const [next, setNext] = useState('');
+  const [next2, setNext2] = useState('');
+  const [msg, setMsg] = useState('');
+  const [err, setErr] = useState('');
+  const [fingerOk, setFingerOk] = useState(null);
+  const [hasFinger, setHasFinger] = useState(() => lock.hasFingerprint(session));
+  useEffect(() => { lock.fingerprintAvailable().then(setFingerOk); }, []);
+  const change = async (e) => {
+    e.preventDefault(); setErr(''); setMsg('');
+    if (!(await lock.verifyPin(session, cur))) { setErr(t('lockWrong')); return; }
+    if (next.length < 4) { setErr(t('lockTooShort')); return; }
+    if (next !== next2) { setErr(t('lockMismatch')); return; }
+    await lock.setPin(session, next);
+    setCur(''); setNext(''); setNext2('');
+    setMsg(t('lockChanged'));
+  };
+  const toggleFinger = async () => {
+    setErr(''); setMsg('');
+    if (hasFinger) { lock.removeFingerprint(session); setHasFinger(false); return; }
+    try {
+      await lock.enrollFingerprint(session);
+      setHasFinger(true); setMsg(t('lockFingerOn'));
+    } catch { setErr(t('lockFingerUnavailable')); }
+  };
+  return (
+    <Modal onClose={onClose}>
+      <h3>{t('lockSettingsTitle')}</h3>
+      <form onSubmit={change}>
+        <label>{t('lockCurrent')}<input type="password" value={cur}
+          onChange={(e) => setCur(e.target.value)} /></label>
+        <label>{t('lockNew')}<input type="password" value={next}
+          onChange={(e) => setNext(e.target.value)} /></label>
+        <label>{t('lockPinAgain')}<input type="password" value={next2}
+          onChange={(e) => setNext2(e.target.value)} /></label>
+        {err && <p className="err">{err}</p>}
+        {msg && <p className="msg">{msg}</p>}
+        <div className="actions">
+          <button type="button" className="ghost" onClick={onClose}>{t('cancel')}</button>
+          <button>{t('lockChangeBtn')}</button>
+        </div>
+      </form>
+      <hr />
+      {hasFinger
+        ? <><p className="hint">{t('lockFingerOn')}</p>
+            <button className="ghost lockbtn2" onClick={toggleFinger}>{t('lockFingerOffBtn')}</button></>
+        : fingerOk
+          ? <button className="ghost lockbtn2" onClick={toggleFinger}>{t('lockFingerBtn')}</button>
+          : fingerOk === false && <p className="hint">{t('lockFingerUnavailable')}</p>}
+    </Modal>
   );
 }
 
@@ -446,6 +662,7 @@ function Header({ session, onLogout, onRefresh }) {
   const [draft, setDraft] = useState(session.mess.name);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
+  const [lockDlg, setLockDlg] = useState(false);
   const isAdmin = session.user.role === 'admin';
   const saveName = async () => {
     setBusy(true); setErr('');
@@ -470,9 +687,11 @@ function Header({ session, onLogout, onRefresh }) {
       <div className="btnrow">
         {isAdmin && <button className="ghost" onClick={() => { setDraft(name); setErr(''); setEditing(true); }}>{t('editMessName')}</button>}
         {onRefresh && <button className="ghost" onClick={onRefresh}>{t('refreshBtn')}</button>}
+        <button className="ghost" onClick={() => setLockDlg(true)}>{t('lockSettings')}</button>
         <LangToggle />
         <button className="ghost" onClick={onLogout}>{t('logout')}</button>
       </div>
+      {lockDlg && <LockSettingsDialog session={session} onClose={() => setLockDlg(false)} />}
       {editing && (
         <Modal onClose={() => setEditing(false)}>
           <h3>{t('editMessNameTitle')}</h3>
