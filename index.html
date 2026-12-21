@@ -5,6 +5,39 @@
     <link rel="icon" type="image/svg+xml" href="./logo.jpg" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="theme-color" content="#0b7a55" />
+    <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate" />
+    <meta http-equiv="Pragma" content="no-cache" />
+    <meta http-equiv="Expires" content="0" />
+    <script>
+      // আপডেট চেক: ফোনের WebView পুরনো index.html ক্যাশ করে রাখলে
+      // নতুন কোড আসে না (লক স্ক্রিন না আসার কারণ এটাই ছিল)।
+      // সার্ভারে নতুন JS বান্ডল থাকলে একবার ক্যাশ-বাস্ট রিলোড।
+      (function () {
+        try {
+          if (sessionStorage.getItem('mh_upd_checked')) return;
+          sessionStorage.setItem('mh_upd_checked', '1');
+          document.addEventListener('DOMContentLoaded', function () {
+          var cur = null;
+          var scripts = document.getElementsByTagName('script');
+          fetch('./index.html?upd=' + Date.now(), { cache: 'no-store' })
+            .then(function (r) { return r.text(); })
+            .then(function (html) {
+              var m = html.match(/assets\/index-[A-Za-z0-9_-]+\.js/);
+              if (!m) return;
+              for (var i = 0; i < scripts.length; i++) {
+                if (scripts[i].src && scripts[i].src.indexOf('assets/index-') > -1)
+                  cur = scripts[i].src;
+              }
+              // dev মোডে cur নেই (/src/main.jsx) — তখন কিছু করার নেই
+              if (cur && cur.indexOf(m[0]) === -1) {
+                location.replace(location.pathname + '?v=' + Date.now());
+              }
+            })
+            .catch(function () {});
+          });
+        } catch (e) {}
+      })();
+    </script>
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link href="https://fonts.googleapis.com/css2?family=Hind+Siliguri:wght@400;500;600;700&display=swap" rel="stylesheet" />

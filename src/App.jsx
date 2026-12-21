@@ -116,7 +116,16 @@ export default function App() {
   useEffect(() => {
     if (!session) return;
     api.dashboard()
-      .then(() => setChecking(false))
+      .then(() => {
+        // লক অবস্থা আবার যাচাই — সেশন থাকলে সেটআপ/লক স্ক্রিন নিশ্চিতভাবে আসবে
+        const s0 = loadSession();
+        if (s0) {
+          const has = !!lock.getLock(s0)?.hash;
+          setNeedsSetup(!has);
+          setLocked(has);
+        }
+        setChecking(false);
+      })
       .catch(() => {
         localStorage.removeItem('mh_session');
         localStorage.removeItem('mh_token');
