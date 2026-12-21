@@ -1205,7 +1205,9 @@ export async function setPeriodTitle(monthId, title) {
   const ref = doc(db, 'messes', mess.id, 'months', monthId);
   const snap = await getDoc(ref);
   if (!snap.exists()) throw new Error('NOT_FOUND');
-  await updateDoc(ref, { customTitle: (title || '').trim() || null, tok: token });
+  const saved = (title || '').trim() || null;
+  await updateDoc(ref, { customTitle: saved, tok: token });
+  return saved;
 }
 
 // ---------- dashboard & history ----------
@@ -1378,6 +1380,7 @@ export async function dashboard() {
       closedAt: iso(month.closedAt),
       createdAt: iso(month.createdAt),
       note: month.note || null,
+      customTitle: month.customTitle || null,
     },
     role: me.role,
     members,
@@ -1425,8 +1428,8 @@ export async function dashboard() {
 export async function monthHistory() {
   const { db, mess } = await sessionCtx();
   const [mSnap, uSnap] = await Promise.all([
-    getDocs(query(monthsCol(db, mess.id), where('status', '==', 'closed'))),
-    getDocs(query(usersCol(db, mess.id), orderBy('createdAt'))),
+    freshDocs(query(monthsCol(db, mess.id), where('status', '==', 'closed'))),
+    freshDocs(query(usersCol(db, mess.id), orderBy('createdAt'))),
   ]);
   const months = mSnap.docs
     .map((d) => ({ id: d.id, ...d.data() }))
@@ -1436,9 +1439,9 @@ export async function monthHistory() {
   const out = [];
   for (const m of months) {
     const [eSnap, aSnap, pSnap] = await Promise.all([
-      getDocs(query(expensesCol(db, mess.id), where('monthId', '==', m.id))),
-      getDocs(query(advancesCol(db, mess.id), where('monthId', '==', m.id))),
-      getDocs(query(paymentsCol(db, mess.id), where('monthId', '==', m.id))),
+      freshDocs(query(expensesCol(db, mess.id), where('monthId', '==', m.id))),
+      freshDocs(query(advancesCol(db, mess.id), where('monthId', '==', m.id))),
+      freshDocs(query(paymentsCol(db, mess.id), where('monthId', '==', m.id))),
     ]);
     const expenses = eSnap.docs.map((d) => ({ id: d.id, ...d.data() }));
     const advances = aSnap.docs.map((d) => d.data());
@@ -1459,6 +1462,7 @@ export async function monthHistory() {
       endDate: iso(m.endDate) || null,
       createdAt: iso(m.createdAt),
       note: m.note || null,
+      customTitle: m.customTitle || null,
       closed_at: iso(m.closedAt),
       total_expense: expenses
         .filter((e) => e.status === 'approved')

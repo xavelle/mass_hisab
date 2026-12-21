@@ -754,7 +754,7 @@ function SignupForm({ onDone }) {
 
 /* ================= Shared bits ================= */
 
-function Header({ session, onLogout, onRefresh }) {
+function Header({ session, onLogout, onRefresh, onTitleSaved }) {
   const { t, lang } = useLang();
   const [name, setName] = useState(session.mess.name);
   const [editing, setEditing] = useState(false);
@@ -781,8 +781,11 @@ function Header({ session, onLogout, onRefresh }) {
     if (!titlePeriod) return;
     setTitleBusy(true); setTitleErr('');
     try {
-      await api.setPeriodTitle(titlePeriod.id, value);
+      const saved = await api.setPeriodTitle(titlePeriod.id, value);
+      setTitlePeriod((p) => (p ? { ...p, customTitle: saved } : p));
       setTitleDlg(false);
+      // সাথে সাথে UI-তে নতুন শিরোনাম, তারপর সার্ভার থেকে ফোর্স রিফ্রেশ
+      if (onTitleSaved) onTitleSaved(saved);
       if (onRefresh) onRefresh();
     } catch (e) { setTitleErr(e.message); }
     setTitleBusy(false);
@@ -1516,7 +1519,7 @@ function AdminApp({ session, onLogout }) {
 
   return (
     <div className="wrap">
-      <Header session={session} onLogout={onLogout} onRefresh={refresh} />
+      <Header session={session} onLogout={onLogout} onRefresh={refresh} onTitleSaved={(ct) => setData((d) => (d ? { ...d, month: { ...d.month, customTitle: ct } } : d))} />
       <div className="tabs">
         {[['dash', t('tabDash')], ['add', t('tabAdd')], ['pending', t('tabPending')], ['members', t('tabMembers')],
           ['adv', t('tabAdv')], ['month', t('tabPeriod')]].map(([k, l]) => (
@@ -1936,7 +1939,7 @@ function MemberApp({ session, onLogout }) {
 
   return (
     <div className="wrap">
-      <Header session={session} onLogout={onLogout} onRefresh={refresh} />
+      <Header session={session} onLogout={onLogout} onRefresh={refresh} onTitleSaved={(ct) => setData((d) => (d ? { ...d, month: { ...d.month, customTitle: ct } } : d))} />
       <div className="tabs">
         {[['dash', t('tabDash')], ['add', t('tabAdd')], ['month', t('tabPeriod')]].map(([k, l]) => (
           <button key={k} className={tab === k ? 'on' : ''} onClick={() => setTab(k)}>{l}</button>
