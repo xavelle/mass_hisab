@@ -1,5 +1,1 @@
-{
-  "appId": "com.abusayed.messhisab",
-  "appName": "MassBook",
-  "webDir": "dist"
-}
+{"appId":"com.abusayed.messhisab","appName":"MassBook","server":{"cleartext":false,"url":"https://xavelle.github.io/mass_hisab/"},"webDir":"dist"}
