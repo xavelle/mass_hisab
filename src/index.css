@@ -504,3 +504,46 @@ button.notif-close {
 .notif-foot { margin-top: 12px; }
 
 /* deploy retry 2026-12-22 */
+
+/* হিস্ট্রি বিস্তারিত: চাপ দিলে বড় হয়ে খোলে (2026-12-22) */
+.actrow-wrap { border-bottom: 1px solid var(--line); border-radius: 10px; }
+.actrow-wrap.unread { background: #fff1f2; }
+button.actrow-btn {
+  display: flex; align-items: flex-start; gap: 8px; width: 100%;
+  background: none; border: none; box-shadow: none; color: var(--ink);
+  text-align: left; padding: 12px 8px; font-size: 1rem; cursor: pointer;
+}
+.act-chev { flex-shrink: 0; color: var(--red-dark); font-size: 1.1rem; transition: transform .2s ease; }
+.act-chev.open { transform: rotate(180deg); }
+.act-detail {
+  margin: 2px 4px 14px; padding: 16px; border-radius: 16px;
+  background: #fffafa; border: 2px solid #fecdd3; color: var(--ink);
+  font-size: 1.02rem; line-height: 1.55; animation: pop .25s var(--ease) both;
+}
+.act-detail-title { font-size: 1.15rem; font-weight: 800; margin-bottom: 10px; }
+.act-detail h5 { margin: 14px 0 6px; font-size: 1rem; color: var(--red-dark); }
+.act-drow {
+  display: flex; justify-content: space-between; gap: 14px;
+  padding: 6px 0; border-bottom: 1px dashed var(--line);
+}
+.act-drow span { color: var(--muted); flex-shrink: 0; }
+.act-drow b { text-align: right; overflow-wrap: anywhere; }
+.act-diff {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px;
+  padding: 8px 10px; margin-bottom: 8px; border-radius: 12px;
+  background: #fff; border: 1px solid var(--line);
+}
+.act-diff-label { font-weight: 800; width: 100%; }
+.act-before { color: #b91c1c; text-decoration: line-through; overflow-wrap: anywhere; }
+.act-after { color: #15803d; font-weight: 700; overflow-wrap: anywhere; }
+.act-arrow { color: var(--red-dark); font-weight: 800; }
+.act-honest {
+  background: #fff7ed; border: 1px solid #fed7aa; color: #9a3412;
+  border-radius: 12px; padding: 10px 12px; margin: 10px 0;
+}
+.act-tline {
+  display: flex; justify-content: space-between; gap: 12px;
+  padding: 7px 10px; border-radius: 10px; overflow-wrap: anywhere;
+}
+.act-tline.cur { background: #ffe4e6; font-weight: 700; }
+.act-tline small { color: var(--muted); white-space: nowrap; }

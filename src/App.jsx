@@ -836,6 +836,144 @@ function ActivityLine({ a }) {
   );
 }
 
+
+// হিস্ট্রি/নোটিফিকেশন এন্ট্রিতে চাপ দিলে বড় বিস্তারিত:
+// কে যোগ করেছে, কে অনুমোদন/বাতিল করেছে, কী এডিট হয়েছে (আগে → পরে),
+// আইটেম তালিকা, সময় — সব পরিষ্কার। পুরনো এন্ট্রিতে আগের মান না থাকলে
+// সৎভাবে লিখে এখনকার রেকর্ড দেখায়।
+function ActivityDetail({ a, entries }) {
+  const { t, lang, fmt } = useLang();
+  const related = a.refId
+    ? (entries || []).filter((x) => x.refId === a.refId).slice().sort((x, y) => (x.at || 0) - (y.at || 0))
+    : [];
+  const cur = a.current || null;
+  const snap = a.after || a.before || cur || {};
+  const whenStr = (ms) => {
+    if (!ms) return '';
+    const d = new Date(ms);
+    return `${fmtDate(`${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`, lang)} · ${d.toLocaleTimeString(lang === 'en' ? 'en-US' : 'bn-BD', { hour: 'numeric', minute: '2-digit' })}`;
+  };
+  const isExpense = a.type.startsWith('expense_');
+  const addEntry = related.find((x) => x.type === 'expense_add');
+  const approveEntry = related.find((x) => x.type === 'expense_approve');
+  const rejectEntry = related.find((x) => x.type === 'expense_reject');
+  const addedBy = (addEntry && addEntry.by) || snap.submittedByName
+    || (a.type === 'expense_add' ? a.by : null) || a.target || null;
+  let approvedBy = (approveEntry && approveEntry.by) || null;
+  let rejectedBy = (rejectEntry && rejectEntry.by) || null;
+  if (!approvedBy && !rejectedBy && cur && cur.reviewedByName) {
+    if (cur.status === 'approved') approvedBy = cur.reviewedByName;
+    if (cur.status === 'rejected') rejectedBy = cur.reviewedByName;
+  }
+  const val = (k, v) => {
+    if (v == null || v === '') return t('actEmpty');
+    if (k === 'amount') return fmt(v);
+    if (k === 'category') return catLabel(v, lang);
+    if (k === 'source') return v === 'fund' ? t('actFundMoney') : t('actOwnMoney');
+    if (k === 'expenseDate' || k === 'paymentDate') return fmtDate(v, lang);
+    if (k === 'status') return v === 'approved' ? t('actStApproved') : v === 'rejected' ? t('actStRejected') : t('actStPending');
+    if (k === 'kind') return v === 'in' ? t('actPayIn') : t('actPayOut');
+    if (k === 'active') return v ? t('actYes') : t('actNo');
+    if (k === 'items') return Array.isArray(v) && v.length
+      ? v.map((it) => `${it.name} ${it.qty || ''} ${it.unit || ''} — ${fmt(it.price)}`).join(' · ')
+      : t('actEmpty');
+    if (k === 'splits') return Array.isArray(v) && v.length
+      ? v.map((x) => `${x.name} ${fmt(x.amount)}`).join(' · ') : t('actEmpty');
+    return String(v);
+  };
+  const FIELD_LABEL = {
+    amount: 'actAmount', category: 'actCategory', note: 'actNote', source: 'actSource',
+    expenseDate: 'actExpenseDate', status: 'actStatus', items: 'actItems',
+    memberName: 'actMember', name: 'actName', title: 'actTitle', role: 'actRole',
+    active: 'actActive', kind: 'actPayKind', paymentDate: 'actPayDate',
+    reviewNote: 'actReviewNote', splits: 'actSplits', submittedByName: 'actWhoseExpense',
+    reviewedByName: 'actApprovedBy',
+  };
+  const FIELDS = Object.keys(FIELD_LABEL);
+  const hasBefore = !!a.before;
+  const hasAfter = !!a.after;
+  const changed = hasBefore && hasAfter
+    ? FIELDS.filter((k) => JSON.stringify(a.before[k] ?? null) !== JSON.stringify(a.after[k] ?? null))
+    : [];
+  const isEdit = /_edit$/.test(a.type) || ['mess_rename', 'period_title', 'period_note', 'member_role', 'member_active'].includes(a.type);
+  const rows = [];
+  rows.push([t('actWho'), a.by || '?']);
+  if (a.at) rows.push([t('actWhen'), whenStr(a.at)]);
+  if (isExpense && addedBy) rows.push([t('actAddedBy'), addedBy]);
+  if (isExpense) {
+    if (approvedBy) rows.push([t('actApprovedBy'), approvedBy]);
+    else if (rejectedBy) rows.push([t('actRejectedBy'), rejectedBy]);
+    else if (cur && cur.status === 'pending') rows.push([t('actApprovedBy'), t('actNotApprovedYet')]);
+    else if (!cur) rows.push([t('actApprovedBy'), t('actUnknown')]);
+  }
+  if (!isExpense && a.target && a.target !== a.by) rows.push([t('actMember'), a.target]);
+  const snapRows = (obj) => FIELDS
+    .filter((k) => obj && obj[k] != null && obj[k] !== '' && !(Array.isArray(obj[k]) && !obj[k].length))
+    .map((k) => [t(FIELD_LABEL[k]), val(k, obj[k])]);
+  return (
+    <div className="act-detail">
+      <div className="act-detail-title">{ACT_ICON[a.type] || '•'} {t(`act_${a.type}`, { by: a.by || '?' })}</div>
+      {rows.map(([k, v], i) => (
+        <div className="act-drow" key={i}><span>{k}</span><b>{v}</b></div>
+      ))}
+      {changed.length > 0 && (<>
+        <h5>{t('actChanged')}</h5>
+        {changed.map((k) => (
+          <div className="act-diff" key={k}>
+            <span className="act-diff-label">{t(FIELD_LABEL[k])}</span>
+            <span className="act-before">{t('actBefore')}: {val(k, a.before[k])}</span>
+            <span className="act-arrow">➜</span>
+            <span className="act-after">{t('actAfter')}: {val(k, a.after[k])}</span>
+          </div>
+        ))}
+      </>)}
+      {hasBefore && hasAfter && !changed.length && isEdit && <p className="dim">{t('actNoChange')}</p>}
+      {isEdit && !hasBefore && <p className="act-honest">{t('actOldNoBefore')}</p>}
+      {(hasAfter || hasBefore) && snapRows(snap).length > 0 && (<>
+        <h5>{hasAfter ? t('actAfter') : t('actBefore')}</h5>
+        {snapRows(snap).map(([k, v], i) => (
+          <div className="act-drow" key={i}><span>{k}</span><b>{v}</b></div>
+        ))}
+      </>)}
+      {!hasAfter && !hasBefore && cur && (<>
+        <h5>{t('actCurrentRec')}</h5>
+        {snapRows(cur).map(([k, v], i) => (
+          <div className="act-drow" key={i}><span>{k}</span><b>{v}</b></div>
+        ))}
+      </>)}
+      {!cur && a.refId && (a.type.endsWith('_delete') || a.type === 'expense_reject') && (
+        <p className="dim">{t('actDeletedRec')}</p>
+      )}
+      {related.length > 1 && (<>
+        <h5>{t('actTimeline')}</h5>
+        {related.map((x) => (
+          <div className={`act-tline${x.id === a.id ? ' cur' : ''}`} key={x.id}>
+            <span>{ACT_ICON[x.type] || '•'} {t(`act_${x.type}`, { by: x.by || '?' })}</span>
+            <small>{whenStr(x.at)}</small>
+          </div>
+        ))}
+      </>)}
+    </div>
+  );
+}
+
+// চাপ দিলে বড় হয়ে বিস্তারিত খোলে এমন রো (হিস্ট্রি + নোটিফিকেশন দুই জায়গায়)
+function ActivityRow({ a, entries, unread }) {
+  const { t } = useLang();
+  const [open, setOpen] = useState(false);
+  return (
+    <div className={`actrow-wrap${unread ? ' unread' : ''}`}>
+      <button type="button" className="actrow-btn" aria-expanded={open}
+        title={t('actTapDetail')} onClick={() => setOpen(!open)}>
+        <ActivityLine a={a} />
+        {unread && <span className="unreaddot" />}
+        <span className={`act-chev${open ? ' open' : ''}`}>▾</span>
+      </button>
+      {open && <ActivityDetail a={a} entries={entries} />}
+    </div>
+  );
+}
+
 // নোটিফিকেশন ঘণ্টা: গোল বাটন + লাল ব্যাজ, প্যানেলে তালিকা
 function NotificationBell({ session, reloadKey }) {
   const { t } = useLang();
@@ -883,10 +1021,8 @@ function NotificationBell({ session, reloadKey }) {
           {!entries.length && <p className="dim">{t('notifEmpty')}</p>}
           <div className="actlist notif-list">
             {entries.slice(0, 50).map((a) => (
-              <div key={a.id} className={`actrow${a.byId !== meId && (a.at || 0) > seen ? ' unread' : ''}`}>
-                <ActivityLine a={a} />
-                {a.byId !== meId && (a.at || 0) > seen && <span className="unreaddot" />}
-              </div>
+              <ActivityRow key={a.id} a={a} entries={entries}
+                unread={a.byId !== meId && (a.at || 0) > seen} />
             ))}
           </div>
           <div className="btnrow notif-foot">
@@ -941,7 +1077,7 @@ function HistoryDialog({ onClose }) {
             lastDay = ds;
             return (<div key={a.id}>
               {head && <h4 className="actday">{fmtDate(head, lang)}</h4>}
-              <div className="actrow"><ActivityLine a={a} /></div>
+              <ActivityRow a={a} entries={entries} />
             </div>);
           })}
         </div>
