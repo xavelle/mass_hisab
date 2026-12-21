@@ -439,7 +439,7 @@ function SignupForm({ onDone }) {
 
 /* ================= Shared bits ================= */
 
-function Header({ session, onLogout }) {
+function Header({ session, onLogout, onRefresh }) {
   const { t } = useLang();
   return (
     <header className="topbar">
@@ -448,11 +448,88 @@ function Header({ session, onLogout }) {
         <div className="mcode">{t('messCodeLabel')} <b>{session.mess.join_code}</b> · {session.user.display_name}</div>
       </div>
       <div className="btnrow">
+        {onRefresh && <button className="ghost" onClick={onRefresh}>{t('refreshBtn')}</button>}
         <LangToggle />
         <button className="ghost" onClick={onLogout}>{t('logout')}</button>
       </div>
     </header>
   );
+}
+
+// স্থানীয় তারিখ YYYY-MM-DD (offset দিন আগে/পরে)
+function localDateStr(offsetDays = 0) {
+  const d = new Date();
+  d.setDate(d.getDate() + offsetDays);
+  const p = (n) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
+}
+
+// তারিখ ধরে বাজার: আজকে/গতকাল বা থেকে–পর্যন্ত রেঞ্জ
+function BazarByDate({ reloadKey }) {
+  const { t, lang, fmt } = useLang();
+  const [from, setFrom] = useState(() => localDateStr(0));
+  const [to, setTo] = useState(() => localDateStr(0));
+  const [items, setItems] = useState(null);
+  const [err, setErr] = useState('');
+  const load = async (f, t2) => {
+    setErr('');
+    try { setItems(await api.expensesByDate(f, t2)); }
+    catch (e) { setErr(e.message); setItems([]); }
+  };
+  useEffect(() => { load(from, to); }, [reloadKey]);
+  const preset = (offset) => {
+    const d = localDateStr(offset);
+    setFrom(d); setTo(d); load(d, d);
+  };
+  const total = (items || [])
+    .filter((e) => e.status === 'approved')
+    .reduce((s, e) => s + e.amount, 0);
+  const stLabel = (s) => s === 'approved' ? t('stApproved') : s === 'rejected' ? t('stRejected') : t('stPending');
+  return (
+    <div className="card">
+      <h3>{t('bazarByDate')}</h3>
+      <div className="btnrow">
+        <button className="ghost sm" onClick={() => preset(0)}>{t('today')}</button>
+        <button className="ghost sm" onClick={() => preset(-1)}>{t('yesterday')}</button>
+      </div>
+      <div className="btnrow" style={{ marginTop: 8, alignItems: 'flex-end' }}>
+        <label style={{ flex: 1 }}>{t('fromDate')}
+          <input type="date" value={from} onChange={(e) => setFrom(e.target.value)} /></label>
+        <label style={{ flex: 1 }}>{t('toDate')}
+          <input type="date" value={to} onChange={(e) => setTo(e.target.value)} /></label>
+        <button className="ghost" onClick={() => load(from, to)}>{t('showBazar')}</button>
+      </div>
+      {err && <p className="err">{err}</p>}
+      {items === null ? <p className="dim">{t('loading')}</p>
+        : !items.length ? <p className="dim">{t('noBazarInRange')}</p> : (<>
+          <p className="dim">{t('bazarTotal')}: <b>{fmt(total)}</b></p>
+          <div className="list">
+            {items.map((e) => (
+              <div className="row" key={e.id}>
+                <div><b>{fmt(e.amount)}</b> · {catLabel(e.category, lang)}
+                  {e.source === 'fund' && <span className="badge fundsrc">{t('srcFund')}</span>}<br />
+                  <small>{e.by}{e.expenseDate ? ` · 📅 ${fmtDate(e.expenseDate, lang)}` : ''}{e.note ? ` — ${e.note}` : ''}</small></div>
+                <span className={`badge ${e.status}`}>{stLabel(e.status)}</span>
+              </div>
+            ))}
+          </div>
+        </>)}
+    </div>
+  );
+}
+
+// অন্য ফোনে বদল হলে সাথে সাথে রিফ্রেশ (debounce সহ)
+function useLiveRefresh(refresh) {
+  useEffect(() => {
+    let unsub = null;
+    let timer = null;
+    let dead = false;
+    api.watchMess(() => {
+      clearTimeout(timer);
+      timer = setTimeout(() => { if (!dead) refresh(); }, 400);
+    }).then((u) => { if (dead) u(); else unsub = u; }).catch(() => {});
+    return () => { dead = true; clearTimeout(timer); if (unsub) unsub(); };
+  }, []);
 }
 
 function BalanceTable({ members, payments }) {
@@ -1029,11 +1106,12 @@ function AdminApp({ session, onLogout }) {
     api.dashboard().then(setData).catch(() => setFailed(true));
   }, [reload]);
   const refresh = () => { setFailed(false); setReload((r) => r + 1); };
+  useLiveRefresh(refresh);
   const periodLabel = data ? api.periodDisplay(data.month, lang) : '';
 
   return (
     <div className="wrap">
-      <Header session={session} onLogout={onLogout} />
+      <Header session={session} onLogout={onLogout} onRefresh={refresh} />
       <div className="tabs">
         {[['dash', t('tabDash')], ['add', t('tabAdd')], ['pending', t('tabPending')], ['members', t('tabMembers')],
           ['adv', t('tabAdv')], ['month', t('tabPeriod')]].map(([k, l]) => (
@@ -1054,6 +1132,7 @@ function AdminApp({ session, onLogout }) {
           <SettlementSection members={data.members} payments={data.payments || []} expenses={data.approvedExpenses || []}
             monthId={data.month.id} monthLabel={periodLabel} admin onDone={refresh} />
           <CategoryBreakdown items={data.byCategory} />
+          <BazarByDate reloadKey={reload} />
         </>}
         {tab === 'add' && <>
           <ExpenseForm members={data.members} onDone={refresh} />
@@ -1431,12 +1510,13 @@ function MemberApp({ session, onLogout }) {
     api.dashboard().then(setData).catch(() => setFailed(true));
   }, [reload]);
   const refresh = () => { setFailed(false); setReload((r) => r + 1); };
+  useLiveRefresh(refresh);
   const me = data?.members.find((m) => m.id === session.user.id);
   const periodLabel = data ? api.periodDisplay(data.month, lang) : '';
 
   return (
     <div className="wrap">
-      <Header session={session} onLogout={onLogout} />
+      <Header session={session} onLogout={onLogout} onRefresh={refresh} />
       <div className="tabs">
         {[['dash', t('tabDash')], ['add', t('tabAdd')], ['month', t('tabPeriod')]].map(([k, l]) => (
           <button key={k} className={tab === k ? 'on' : ''} onClick={() => setTab(k)}>{l}</button>
@@ -1463,6 +1543,7 @@ function MemberApp({ session, onLogout }) {
           <SettlementSection members={data.members} payments={data.payments || []} expenses={data.approvedExpenses || []}
             monthId={data.month.id} monthLabel={periodLabel} onDone={refresh} />
           <CategoryBreakdown items={data.byCategory} />
+          <BazarByDate reloadKey={reload} />
         </>}
         {tab === 'add' && <>
           <ExpenseForm members={data.members} onDone={refresh} />

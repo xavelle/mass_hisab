@@ -31,6 +31,8 @@ import {
   doc,
   getDoc,
   getDocs,
+  getDocsFromServer,
+  onSnapshot,
   setDoc,
   addDoc,
   updateDoc,
@@ -1118,10 +1120,82 @@ export async function setPeriodNote(monthId, note) {
 
 // ---------- dashboard & history ----------
 
+// সার্ভার থেকে টাটকা ডেটা (ক্যাশ নয়) — অনুমোদনের পর সাথে সাথে
+// আপডেট দেখানোর জন্য। অফলাইন হলে ক্যাশে ফিরে যায়।
+async function freshDocs(q) {
+  try {
+    return await getDocsFromServer(q);
+  } catch {
+    return getDocs(q);
+  }
+}
+
+// তারিখ ধরে বাজার: from–to (YYYY-MM-DD, দুই প্রান্তসহ) সব পিরিয়ড মিলিয়ে।
+// শুধু পড়ে — কোনো ডেটা বদলায় না।
+export async function expensesByDate(from, to) {
+  const { db, me, mess } = await sessionCtx();
+  const f = validDateStr(from);
+  const t2 = validDateStr(to);
+  if (!f || !t2) throw new Error('তারিখ ঠিক দাও');
+  const [lo, hi] = f <= t2 ? [f, t2] : [t2, f];
+  const snap = await freshDocs(
+    query(
+      expensesCol(db, mess.id),
+      where('expenseDate', '>=', lo),
+      where('expenseDate', '<=', hi),
+    ),
+  );
+  const isAdmin = me.role === 'admin';
+  return snap.docs
+    .map((d) => ({ id: d.id, ...d.data() }))
+    .filter((e) => e.status === 'approved' || isAdmin || e.submittedBy === me.id)
+    .sort((a, b) =>
+      String(a.expenseDate || '').localeCompare(String(b.expenseDate || '')) ||
+      (a.createdAt?.toMillis?.() || 0) - (b.createdAt?.toMillis?.() || 0),
+    )
+    .map((e) => ({
+      id: e.id,
+      amount: num(e.amount),
+      category: e.category,
+      note: e.note,
+      by: e.submittedByName,
+      byId: e.submittedBy,
+      source: e.source === 'fund' ? 'fund' : 'own',
+      expenseDate: e.expenseDate || null,
+      status: e.status,
+      at: iso(e.createdAt),
+    }));
+}
+
+// লাইভ আপডেট: অন্য ফোনে অনুমোদন/খরচ/অ্যাডভান্স বদলালেই onChange ডাকে।
+// প্রথম snapshot (বর্তমান অবস্থা) বাদ — শুধু পরের বদলে ডাকে।
+export async function watchMess(onChange) {
+  const { db, mess } = await sessionCtx();
+  const cols = [
+    expensesCol(db, mess.id),
+    advancesCol(db, mess.id),
+    paymentsCol(db, mess.id),
+    monthsCol(db, mess.id),
+    usersCol(db, mess.id),
+  ];
+  const unsubs = cols.map((c) => {
+    let first = true;
+    return onSnapshot(
+      c,
+      () => {
+        if (first) { first = false; return; }
+        onChange();
+      },
+      () => {},
+    );
+  });
+  return () => unsubs.forEach((u) => u());
+}
+
 export async function dashboard() {
   const { db, token, me, mess } = await sessionCtx();
 
-  const mSnap = await getDocs(
+  const mSnap = await freshDocs(
     query(monthsCol(db, mess.id), where('status', '==', 'open')),
   );
   let month;
@@ -1134,10 +1208,10 @@ export async function dashboard() {
   }
 
   const [uSnap, eSnap, aSnap, pSnap] = await Promise.all([
-    getDocs(query(usersCol(db, mess.id), orderBy('createdAt'))),
-    getDocs(query(expensesCol(db, mess.id), where('monthId', '==', month.id))),
-    getDocs(query(advancesCol(db, mess.id), where('monthId', '==', month.id))),
-    getDocs(query(paymentsCol(db, mess.id), where('monthId', '==', month.id))),
+    freshDocs(query(usersCol(db, mess.id), orderBy('createdAt'))),
+    freshDocs(query(expensesCol(db, mess.id), where('monthId', '==', month.id))),
+    freshDocs(query(advancesCol(db, mess.id), where('monthId', '==', month.id))),
+    freshDocs(query(paymentsCol(db, mess.id), where('monthId', '==', month.id))),
   ]);
   const users = uSnap.docs.map((d) => ({ id: d.id, ...d.data() }));
   const expenses = eSnap.docs
