@@ -384,3 +384,36 @@ hr { border: none; border-top: 1px solid var(--line); margin: 14px 0; }
 .pdot.on { background: #e11d48; border-color: #e11d48; transform: scale(1.35); box-shadow: 0 0 0 8px rgba(225,29,72,.15); }
 .patternpad.bad .pline { stroke: #94a3b8; }
 .patternpad.bad .pdot.on { background: #94a3b8; border-color: #94a3b8; box-shadow: none; }
+
+/* ---------- খরচের তালিকা: গোছানো রো + তারিখ রেঞ্জ (2026-12-21) ---------- */
+.datefilter {
+  display: grid; grid-template-columns: 1fr 1fr; gap: 8px;
+  margin-bottom: 10px;
+}
+.datefilter label { margin: 0; min-width: 0; }
+.datefilter input[type="date"] { min-width: 0; }
+.datefilter-clear { grid-column: 1 / -1; justify-self: start; }
+.range-total { margin-bottom: 6px; }
+.exprow { align-items: flex-start; }
+.exp-main { flex: 1; min-width: 0; }
+.exp-top { overflow-wrap: anywhere; }
+.exp-meta {
+  display: flex; flex-wrap: wrap; gap: 0 10px;
+  color: var(--muted); font-size: .88rem; margin-top: 2px;
+}
+.exp-date { white-space: nowrap; }
+.exp-note {
+  color: var(--muted); font-size: .88rem; margin-top: 2px;
+  overflow-wrap: anywhere;
+}
+.exp-side {
+  display: flex; flex-direction: column; align-items: flex-end;
+  gap: 8px; flex-shrink: 0;
+}
+.exp-side .badge { margin-left: 0; white-space: nowrap; }
+.exp-actions { display: flex; gap: 8px; flex-wrap: nowrap; }
+button.iconbtn {
+  width: 44px; height: 44px; padding: 0; flex-shrink: 0;
+  display: flex; align-items: center; justify-content: center;
+  font-size: 1.05rem;
+}

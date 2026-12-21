@@ -1585,6 +1585,8 @@ function ExpenseList({ items, admin, onDone }) {
   const [editing, setEditing] = useState(null);
   const [confirmDel, setConfirmDel] = useState(null);
   const [err, setErr] = useState('');
+  const [from, setFrom] = useState('');
+  const [to, setTo] = useState('');
   if (!items || !items.length) return <p className="dim">{t('nothing')}</p>;
   const del = async () => {
     const e = confirmDel; setConfirmDel(null); setErr('');
@@ -1592,20 +1594,56 @@ function ExpenseList({ items, admin, onDone }) {
     catch (e2) { setErr(e2.message); }
   };
   const stLabel = (s) => s === 'approved' ? t('stApproved') : s === 'rejected' ? t('stRejected') : t('stPending');
+  // তারিখ রেঞ্জ ফিল্টার (শুধু দেখানো — ডেটা/হিসাব বদলায় না)
+  const filtering = !!(from || to);
+  const shown = !filtering ? items : items.filter((e) => {
+    const d = e.expenseDate || '';
+    if (!d) return false;
+    if (from && d < from) return false;
+    if (to && d > to) return false;
+    return true;
+  });
+  const rangeTotal = shown
+    .filter((e) => e.status === 'approved')
+    .reduce((s, e) => s + (Number(e.amount) || 0), 0);
   return (
     <div className="list">
+      <div className="datefilter">
+        <label>{t('fromDate')}
+          <input type="date" value={from} max={to || undefined}
+            onChange={(e) => setFrom(e.target.value)} /></label>
+        <label>{t('toDate')}
+          <input type="date" value={to} min={from || undefined}
+            onChange={(e) => setTo(e.target.value)} /></label>
+        {filtering && (
+          <button type="button" className="ghost sm datefilter-clear"
+            onClick={() => { setFrom(''); setTo(''); }}>{t('showAllDates')}</button>
+        )}
+      </div>
+      {filtering && (
+        <p className="dim range-total">{t('rangeTotal')}: <b>{fmt(rangeTotal)}</b></p>
+      )}
       {err && <p className="err">{err}</p>}
-      {items.map((e) => (
-        <div className="row" key={e.id}>
-          <div><b>{fmt(e.amount)}</b> · {catLabel(e.category, lang)}
-            {e.source === 'fund' && <span className="badge fundsrc" title={t('srcFundHint')}>{t('srcFund')}</span>}<br />
-            <small>{e.by}{e.expenseDate ? ` · 📅 ${fmtDate(e.expenseDate, lang)}` : ''}{e.note ? ` — ${e.note}` : ''}</small></div>
-          <div className="btnrow">
+      {!shown.length && <p className="dim">{t('noExpenseInRange')}</p>}
+      {shown.map((e) => (
+        <div className="row exprow" key={e.id}>
+          <div className="exp-main">
+            <div className="exp-top"><b>{fmt(e.amount)}</b> · {catLabel(e.category, lang)}
+              {e.source === 'fund' && <span className="badge fundsrc" title={t('srcFundHint')}>{t('srcFund')}</span>}</div>
+            <div className="exp-meta">
+              <span>{e.by}</span>
+              {e.expenseDate && <span className="exp-date">📅 {fmtDate(e.expenseDate, lang)}</span>}
+            </div>
+            {e.note && <div className="exp-note">{e.note}</div>}
+          </div>
+          <div className="exp-side">
             <span className={`badge ${e.status}`}>{stLabel(e.status)}</span>
-            {admin && <>
-              <button className="ghost sm" onClick={() => setEditing(e)}>✏️</button>
-              <button className="ghost sm danger" onClick={() => setConfirmDel(e)}>🗑️</button>
-            </>}
+            {admin && (
+              <div className="exp-actions">
+                <button className="ghost sm iconbtn" onClick={() => setEditing(e)}>✏️</button>
+                <button className="ghost sm danger iconbtn" onClick={() => setConfirmDel(e)}>🗑️</button>
+              </div>
+            )}
           </div>
         </div>
       ))}
