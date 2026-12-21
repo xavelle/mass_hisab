@@ -43,6 +43,7 @@ import {
   limit,
   runTransaction,
   writeBatch,
+  arrayUnion,
   Timestamp,
 } from 'firebase/firestore';
 import { getDb, isConfigured } from './firebase.js';
@@ -262,6 +263,41 @@ function advancesCol(db, messId) {
 function paymentsCol(db, messId) {
   return collection(db, 'messes', messId, 'payments');
 }
+
+// ---------- activity log (হিস্ট্রি + নোটিফিকেশন) ----------
+// নতুন collection-এর rules নেই বলে লগ চলমান পিরিয়ডের ডকুমেন্টে
+// activity array-তে থাকে (months update tokenOk দিয়ে অনুমোদিত)।
+// লগ ব্যর্থ হলেও মূল কাজ কখনো আটকাবে না।
+async function logActivity(db, token, me, mess, entry, monthId) {
+  try {
+    let mid = monthId;
+    if (!mid) {
+      const snap = await getDocs(query(monthsCol(db, mess.id), where('status', '==', 'open')));
+      if (snap.empty) return;
+      mid = snap.docs[0].id;
+    }
+    await updateDoc(doc(db, 'messes', mess.id, 'months', mid), {
+      activity: arrayUnion({
+        id: newId(), at: Date.now(), byId: me.id, by: me.displayName || '?', ...entry,
+      }),
+      tok: token,
+    });
+  } catch { /* লগ না হলেও মূল কাজ হয়ে গেছে */ }
+}
+
+// আইটেম ধরে বাজার: [{name, qty, unit, price}] যাচাই করে পরিষ্কার করে
+export const ITEM_UNITS = ['কেজি', 'গ্রাম', 'টা', 'লিটার', 'প্যাকেট', 'বোতল', 'হালি', 'ডজন'];
+function cleanItems(items) {
+  if (!Array.isArray(items) || !items.length) return null;
+  const out = items.slice(0, 50).map((it) => ({
+    name: String(it?.name || '').trim().slice(0, 60),
+    qty: Number(it?.qty) || 0,
+    unit: ITEM_UNITS.includes(it?.unit) ? it.unit : 'টা',
+    price: Number(it?.price) || 0,
+  })).filter((it) => it.name && it.price > 0);
+  return out.length ? out : null;
+}
+const itemsTotal = (items) => items.reduce((x, it) => x + it.price, 0);
 
 // চলতি পিরিয়ডের ফান্ড ব্যালেন্স = মোট অ্যাডভান্স − ফান্ড থেকে approved খরচ
 async function currentFundBalance(db, messId, monthId) {
@@ -602,6 +638,7 @@ export async function renameMess(newName) {
   await Promise.all(snap.docs.map((d) =>
     updateDoc(doc(db, 'messes', mess.id, 'users', d.id), { messDisplayName: name, tok: token })));
   try { await updateDoc(doc(db, 'messes', mess.id), { name, tok: token }); } catch { /* rules বন্ধ থাকলে override-ই যথেষ্ট */ }
+  await logActivity(db, token, me, mess, { type: 'mess_rename', detail: name });
   return name;
 }
 
@@ -633,6 +670,7 @@ export async function addMember(username, password, displayName, phone) {
     username: username.trim(),
     phone: ph,
   });
+  await logActivity(db, token, me, mess, { type: 'member_add', target: (displayName || '').trim() });
   return {
     id: ref.id,
     display_name: (displayName || '').trim(),
@@ -663,6 +701,7 @@ export async function setMemberPhone(userId, phone) {
     username: old.username,
     phone: ph,
   });
+  await logActivity(db, token, me, mess, { type: 'member_phone', target: old.displayName });
 }
 
 // ---------- roles & active ----------
@@ -693,6 +732,7 @@ export async function setMemberRole(userId, role) {
       throw new Error('শেষ অ্যাডমিনের পদ বদলানো যাবে না — আগে অন্য কাউকে অ্যাডমিন করো');
   }
   await updateDoc(ref, { role, tok: token });
+  await logActivity(db, token, me, mess, { type: 'member_role', target: t.displayName, detail: role });
   return { selfDemoted: userId === me.id && role === 'member' };
 }
 
@@ -712,6 +752,7 @@ export async function setMemberActive(userId, active) {
       throw new Error('শেষ অ্যাডমিনকে নিষ্ক্রিয় করা যাবে না');
   }
   await updateDoc(ref, { active: !!active, tok: token });
+  await logActivity(db, token, me, mess, { type: 'member_active', target: t.displayName, detail: active ? 'active' : 'inactive' });
 }
 
 export async function resetMemberPassword(userId, newPassword) {
@@ -725,12 +766,15 @@ export async function resetMemberPassword(userId, newPassword) {
     passwordHash: await sha256Hex(newPassword),
     tok: token,
   });
+  await logActivity(db, token, me, mess, { type: 'member_pw', target: tSnap.data().displayName });
 }
 
 // ---------- expenses & advances ----------
 
 export async function submitExpense(amount, category, note, opts = {}) {
   const { db, token, me, mess } = await sessionCtx();
+  const items = cleanItems(opts.items);
+  if (items) amount = itemsTotal(items);
   if (amount == null || Number(amount) <= 0)
     throw new Error('সঠিক টাকার পরিমাণ দাও');
   const source = opts.source === 'fund' ? 'fund' : 'own';
@@ -752,12 +796,17 @@ export async function submitExpense(amount, category, note, opts = {}) {
     note: (note || '').trim() || null,
     source,
     expenseDate,
+    ...(items ? { items } : {}),
     status: 'pending',
     reviewedBy: null,
     reviewNote: null,
     createdAt: Timestamp.now(),
     tok: token,
   });
+  await logActivity(db, token, me, mess, {
+    type: 'expense_add', refId: ref.id, amount: Number(amount),
+    category: (category || '').trim() || 'অন্যান্য',
+  }, month.id);
   return { id: ref.id, status: 'pending' };
 }
 
@@ -780,6 +829,11 @@ export async function reviewExpense(expenseId, approve, note) {
     reviewNote: (note || '').trim() || null,
     tok: token,
   });
+  const ed = snap.data();
+  await logActivity(db, token, me, mess, {
+    type: approve ? 'expense_approve' : 'expense_reject', refId: expenseId,
+    amount: num(ed.amount), category: ed.category, target: ed.submittedByName,
+  }, ed.monthId);
 }
 
 export async function recordAdvance(memberId, amount, note) {
@@ -799,6 +853,10 @@ export async function recordAdvance(memberId, amount, note) {
     createdAt: Timestamp.now(),
     tok: token,
   });
+  await logActivity(db, token, me, mess, {
+    type: 'advance_add', refId: ref.id, amount: Number(amount),
+    target: tSnap.data().displayName,
+  }, month.id);
   return { id: ref.id };
 }
 
@@ -806,7 +864,7 @@ export async function recordAdvance(memberId, amount, note) {
 // ভুল খরচ/অ্যাডভান্স ঠিক করা — চলতি মাস বা বন্ধ মাস, দুটোতেই কাজ করে
 // (ইতিহাস raw রেকর্ড থেকে live হিসাব হয়, তাই auto ঠিক হয়ে যায়)।
 
-export async function updateExpense(expenseId, { amount, category, note, source, expenseDate }) {
+export async function updateExpense(expenseId, { amount, category, note, source, expenseDate, items }) {
   const { db, token, me, mess } = await sessionCtx();
   requireAdmin(me);
   if (amount == null || Number(amount) <= 0)
@@ -816,6 +874,8 @@ export async function updateExpense(expenseId, { amount, category, note, source,
   const ref = doc(db, 'messes', mess.id, 'expenses', expenseId);
   const snap = await getDoc(ref);
   if (!snap.exists()) throw new Error('NOT_FOUND');
+  const clean = items === undefined ? undefined : cleanItems(items);
+  if (clean) amount = itemsTotal(clean);
   const upd = {
     amount: Number(amount),
     category: String(category).trim(),
@@ -825,16 +885,26 @@ export async function updateExpense(expenseId, { amount, category, note, source,
   if (source === 'own' || source === 'fund') upd.source = source;
   const vd = validDateStr(expenseDate);
   if (vd) upd.expenseDate = vd;
+  if (items !== undefined) upd.items = clean;
   await updateDoc(ref, upd);
+  await logActivity(db, token, me, mess, {
+    type: 'expense_edit', refId: expenseId, amount: Number(amount),
+    category: String(category).trim(), target: snap.data().submittedByName,
+  }, snap.data().monthId);
 }
 
 export async function deleteExpense(expenseId) {
-  const { db, me, mess } = await sessionCtx();
+  const { db, token, me, mess } = await sessionCtx();
   requireAdmin(me);
   const ref = doc(db, 'messes', mess.id, 'expenses', expenseId);
   const snap = await getDoc(ref);
   if (!snap.exists()) throw new Error('NOT_FOUND');
+  const ed = snap.data();
   await deleteDoc(ref);
+  await logActivity(db, token, me, mess, {
+    type: 'expense_delete', refId: expenseId, amount: num(ed.amount),
+    category: ed.category, target: ed.submittedByName,
+  }, ed.monthId);
 }
 
 export async function updateAdvance(advanceId, { amount, note }) {
@@ -850,15 +920,22 @@ export async function updateAdvance(advanceId, { amount, note }) {
     note: (note || '').trim() || null,
     tok: token,
   });
+  await logActivity(db, token, me, mess, {
+    type: 'advance_edit', refId: advanceId, amount: Number(amount),
+  }, snap.data().monthId);
 }
 
 export async function deleteAdvance(advanceId) {
-  const { db, me, mess } = await sessionCtx();
+  const { db, token, me, mess } = await sessionCtx();
   requireAdmin(me);
   const ref = doc(db, 'messes', mess.id, 'advances', advanceId);
   const snap = await getDoc(ref);
   if (!snap.exists()) throw new Error('NOT_FOUND');
+  const ad = snap.data();
   await deleteDoc(ref);
+  await logActivity(db, token, me, mess, {
+    type: 'advance_delete', refId: advanceId, amount: num(ad.amount),
+  }, ad.monthId);
 }
 
 // বন্ধ মাসের raw রেকর্ড (শুধু অ্যাডমিন) — ভুল ঠিক করার জন্য
@@ -887,6 +964,7 @@ export async function monthRecords(monthId) {
         status: e.status,
         source: e.source === 'fund' ? 'fund' : 'own',
         expenseDate: e.expenseDate || null,
+        items: Array.isArray(e.items) ? e.items : null,
         at: iso(e.createdAt),
       })),
     advances: aSnap.docs
@@ -967,15 +1045,23 @@ export async function recordPayment(monthId, memberId, kind, amount, note, payme
     createdAt: Timestamp.now(),
     tok: token,
   });
+  await logActivity(db, token, me, mess, {
+    type: 'payment_add', amount: amt, detail: kind,
+    target: uSnap.data().displayName,
+  }, monthId);
 }
 
 export async function deletePayment(paymentId) {
-  const { db, me, mess } = await sessionCtx();
+  const { db, token, me, mess } = await sessionCtx();
   requireAdmin(me);
   const ref = doc(db, 'messes', mess.id, 'payments', paymentId);
   const snap = await getDoc(ref);
   if (!snap.exists()) throw new Error('NOT_FOUND');
+  const pd = snap.data();
   await deleteDoc(ref);
+  await logActivity(db, token, me, mess, {
+    type: 'payment_delete', amount: num(pd.amount), detail: pd.kind,
+  }, pd.monthId);
 }
 
 // ---------- fund settlement ----------
@@ -1092,6 +1178,10 @@ export async function submitSplitExpense({ amount, category, note, splits, sourc
     });
   });
   await batch.commit();
+  await logActivity(db, token, me, mess, {
+    type: 'expense_add', amount: splitTotal,
+    category: (category || '').trim() || 'অন্যান্য', detail: 'split',
+  }, month.id);
   return { groupId, count: splits.length };
 }
 
@@ -1168,6 +1258,7 @@ export async function closePeriod(opts = {}) {
     move(pSnap, paymentsCol, 'paymentDate');
   }
   await batch.commit();
+  await logActivity(db, token, me, mess, { type: 'period_close' }, newRef.id);
   return { closedId: cur.id, startMs, endMs };
 }
 
@@ -1184,6 +1275,7 @@ export async function setPeriodNote(monthId, note) {
   const snap = await getDoc(ref);
   if (!snap.exists()) throw new Error('NOT_FOUND');
   await updateDoc(ref, { note: (note || '').trim() || null, tok: token });
+  await logActivity(db, token, me, mess, { type: 'period_note', detail: (note || '').trim() }, monthId);
 }
 
 // চলমান (open) পিরিয়ডের raw ডকুমেন্ট — শিরোনাম এডিট ডায়ালগের জন্য
@@ -1207,6 +1299,7 @@ export async function setPeriodTitle(monthId, title) {
   if (!snap.exists()) throw new Error('NOT_FOUND');
   const saved = (title || '').trim() || null;
   await updateDoc(ref, { customTitle: saved, tok: token });
+  await logActivity(db, token, me, mess, { type: 'period_title', detail: saved || '' }, monthId);
   return saved;
 }
 
@@ -1254,6 +1347,7 @@ export async function expensesByDate(from, to) {
       byId: e.submittedBy,
       source: e.source === 'fund' ? 'fund' : 'own',
       expenseDate: e.expenseDate || null,
+      items: Array.isArray(e.items) ? e.items : null,
       status: e.status,
       at: iso(e.createdAt),
     }));
@@ -1351,6 +1445,7 @@ export async function dashboard() {
     byId: e.submittedBy,
     source: e.source === 'fund' ? 'fund' : 'own',
     expenseDate: e.expenseDate || null,
+    items: Array.isArray(e.items) ? e.items : null,
     at: iso(e.createdAt),
   });
 
@@ -1485,6 +1580,7 @@ export async function monthHistory() {
           byId: e.submittedBy,
           source: e.source === 'fund' ? 'fund' : 'own',
           expenseDate: e.expenseDate || null,
+          items: Array.isArray(e.items) ? e.items : null,
           at: iso(e.createdAt),
         }))
         .sort((a, b) => (a.expenseDate || a.at || '').localeCompare(b.expenseDate || b.at || '')),
@@ -1518,6 +1614,61 @@ export async function monthHistory() {
     });
   }
   return out;
+}
+
+// হিস্ট্রি: লগ করা অ্যাকশন + পুরনো রেকর্ড থেকে তৈরি এন্ট্রি (backfill)।
+// সব মেম্বার দেখতে পায়। শুধু পড়ে — ডেটা বদলায় না।
+export async function activityLog() {
+  const { db, me, mess } = await sessionCtx();
+  const [mSnap, eSnap, aSnap, pSnap, uSnap] = await Promise.all([
+    freshDocs(monthsCol(db, mess.id)),
+    freshDocs(expensesCol(db, mess.id)),
+    freshDocs(advancesCol(db, mess.id)),
+    freshDocs(paymentsCol(db, mess.id)),
+    freshDocs(query(usersCol(db, mess.id), orderBy('createdAt'))),
+  ]);
+  const users = uSnap.docs.map((d) => ({ id: d.id, ...d.data() }));
+  const uname = (id) => (users.find((x) => x.id === id) || {}).displayName || '?';
+  const logged = mSnap.docs.flatMap((d) =>
+    Array.isArray(d.data().activity) ? d.data().activity : []);
+  const loggedKeys = new Set(logged.filter((a) => a.refId).map((a) => `${a.type}:${a.refId}`));
+  const ms = (ts) => (ts && ts.toMillis ? ts.toMillis() : 0);
+  const derived = [];
+  eSnap.docs.forEach((d) => {
+    const e = d.data();
+    if (!loggedKeys.has(`expense_add:${d.id}`)) {
+      derived.push({
+        id: `d-${d.id}`, at: ms(e.createdAt), type: 'expense_add', refId: d.id,
+        byId: e.submittedBy, by: e.submittedByName || uname(e.submittedBy),
+        amount: num(e.amount), category: e.category,
+      });
+    }
+  });
+  aSnap.docs.forEach((d) => {
+    const a = d.data();
+    if (!loggedKeys.has(`advance_add:${d.id}`)) {
+      derived.push({
+        id: `d-${d.id}`, at: ms(a.createdAt), type: 'advance_add', refId: d.id,
+        byId: a.collectedBy, by: uname(a.collectedBy),
+        amount: num(a.amount), target: uname(a.memberId),
+      });
+    }
+  });
+  pSnap.docs.forEach((d) => {
+    const pmt = d.data();
+    derived.push({
+      id: `d-${d.id}`, at: ms(pmt.createdAt), type: 'payment_add', refId: d.id,
+      byId: pmt.recordedBy, by: uname(pmt.recordedBy),
+      amount: num(pmt.amount), detail: pmt.kind, target: uname(pmt.memberId),
+    });
+  });
+  // payment_add লগে refId নেই — একই সময়ের কাছাকাছি ডুপ্লিকেট বাদ
+  const loggedPay = logged.filter((a) => a.type === 'payment_add');
+  const entries = [...logged, ...derived.filter((d) =>
+    d.type !== 'payment_add' ||
+    !loggedPay.some((a) => a.amount === d.amount && Math.abs((a.at || 0) - d.at) < 120000),
+  )].sort((a, b) => (b.at || 0) - (a.at || 0));
+  return { entries, meId: me.id };
 }
 
 // ---------- recovery codes ----------

@@ -754,7 +754,195 @@ function SignupForm({ onDone }) {
 
 /* ================= Shared bits ================= */
 
-function Header({ session, onLogout, onRefresh, onTitleSaved }) {
+
+/* ================= আইটেম ধরে বাজার / নোটিফিকেশন / হিস্ট্রি ================= */
+
+const emptyItem = () => ({ name: '', qty: '', unit: 'কেজি', price: '' });
+
+// আইটেম লাইন: নাম + পরিমাণ + একক + দাম, যোগ/বাদ, অটো মোট
+function ItemRows({ items, setItems }) {
+  const { t, fmt } = useLang();
+  const upd = (i, k, v) => setItems(items.map((it, j) => (j === i ? { ...it, [k]: v } : it)));
+  const total = items.reduce((x, it) => x + (Number(it.price) || 0), 0);
+  return (
+    <div className="itemrows">
+      {items.map((it, i) => (
+        <div className="itemrow" key={i}>
+          <input className="item-name" value={it.name} placeholder={t('itemNamePh')}
+            onChange={(e) => upd(i, 'name', e.target.value)} />
+          <input className="item-qty" type="number" min="0" step="any" value={it.qty}
+            placeholder={t('itemQty')} onChange={(e) => upd(i, 'qty', e.target.value)} />
+          <select className="item-unit" value={it.unit}
+            onChange={(e) => upd(i, 'unit', e.target.value)}>
+            {api.ITEM_UNITS.map((u) => <option key={u} value={u}>{u}</option>)}
+          </select>
+          <input className="item-price" type="number" min="1" step="any" value={it.price}
+            placeholder={t('itemPrice')} onChange={(e) => upd(i, 'price', e.target.value)} />
+          <button type="button" className="ghost sm iconbtn item-del"
+            onClick={() => setItems(items.length > 1 ? items.filter((_, j) => j !== i) : [emptyItem()])}>✕</button>
+        </div>
+      ))}
+      <div className="btnrow itemrow-foot">
+        <button type="button" className="ghost sm"
+          onClick={() => setItems([...items, emptyItem()])}>{t('addItem')}</button>
+        <b>{t('itemsTotal')}: {fmt(total)}</b>
+      </div>
+    </div>
+  );
+}
+
+// খরচের আইটেম তালিকা দেখানো
+function ItemsView({ items }) {
+  const { fmt } = useLang();
+  if (!Array.isArray(items) || !items.length) return null;
+  return (
+    <div className="exp-items">
+      {items.map((it, i) => (
+        <div key={i}>• {it.name}{it.qty ? ` ${it.qty} ${it.unit || ''}` : ''} — {fmt(it.price)}</div>
+      ))}
+    </div>
+  );
+}
+
+const ACT_ICON = {
+  expense_add: '🧾', expense_edit: '✏️', expense_delete: '🗑️',
+  expense_approve: '✅', expense_reject: '❌',
+  advance_add: '💵', advance_edit: '✏️', advance_delete: '🗑️',
+  payment_add: '💰', payment_delete: '🗑️',
+  mess_rename: '🏠', period_title: '✏️', period_note: '📝', period_close: '📦',
+  member_add: '👤', member_role: '👑', member_active: '👤',
+  member_phone: '📞', member_pw: '🔑',
+};
+
+function ActivityLine({ a }) {
+  const { t, lang, fmt } = useLang();
+  const label = t(`act_${a.type}`, { by: a.by || '?' });
+  const when = a.at ? new Date(a.at) : null;
+  const timeStr = when
+    ? when.toLocaleTimeString(lang === 'en' ? 'en-US' : 'bn-BD', { hour: 'numeric', minute: '2-digit' })
+    : '';
+  return (
+    <div className="act-main">
+      <div>{ACT_ICON[a.type] || '•'} <b>{label}</b>
+        {a.amount != null && <> · <b>{fmt(a.amount)}</b></>}
+        {a.category && <> · {catLabel(a.category, lang)}</>}
+        {a.target && a.target !== a.by && <> · {a.target}</>}
+        {a.detail && a.type !== 'payment_add' && a.type !== 'payment_delete'
+          && a.detail !== 'split' && <> — {a.detail}</>}
+      </div>
+      {when && <small className="dim">{fmtDate(when.toISOString().slice(0, 10), lang)} · {timeStr}</small>}
+    </div>
+  );
+}
+
+// নোটিফিকেশন ঘণ্টা: গোল বাটন + লাল ব্যাজ, প্যানেলে তালিকা
+function NotificationBell({ session, reloadKey }) {
+  const { t } = useLang();
+  const [entries, setEntries] = useState([]);
+  const [meId, setMeId] = useState(session.user.id);
+  const [open, setOpen] = useState(false);
+  const seenKey = `mh_notif_seen_${session.user.id}`;
+  const [seen, setSeen] = useState(() => Number(localStorage.getItem(seenKey)) || 0);
+  const load = () => api.activityLog()
+    .then((r) => { setEntries(r.entries || []); setMeId(r.meId); })
+    .catch(() => {});
+  useEffect(() => { load(); }, [reloadKey]);
+  useEffect(() => {
+    const iv = setInterval(load, 30000);
+    const onVis = () => { if (document.visibilityState === 'visible') load(); };
+    document.addEventListener('visibilitychange', onVis);
+    return () => { clearInterval(iv); document.removeEventListener('visibilitychange', onVis); };
+  }, []);
+  const unread = entries.filter((a) => a.byId !== meId && (a.at || 0) > seen).length;
+  const markAll = () => {
+    const now = Date.now();
+    localStorage.setItem(seenKey, String(now));
+    setSeen(now);
+  };
+  return (<>
+    <button className="bellbtn" aria-label={t('notifTitle')}
+      onClick={() => { setOpen(true); load(); }}>
+      <svg viewBox="0 0 24 24" width="24" height="24" fill="none" aria-hidden="true">
+        <path d="M6 16v-5a6 6 0 1 1 12 0v5l1.5 3h-15L6 16Z" fill="#fff" />
+        <circle cx="12" cy="20.5" r="1.8" fill="#fff" />
+      </svg>
+      {unread > 0 && <span className="bellbadge">{unread > 99 ? '99+' : unread}</span>}
+    </button>
+    {open && (
+      <Modal onClose={() => setOpen(false)}>
+        <h3>🔔 {t('notifTitle')}</h3>
+        {!entries.length && <p className="dim">{t('notifEmpty')}</p>}
+        <div className="actlist">
+          {entries.slice(0, 50).map((a) => (
+            <div key={a.id} className={`actrow${a.byId !== meId && (a.at || 0) > seen ? ' unread' : ''}`}>
+              <ActivityLine a={a} />
+              {a.byId !== meId && (a.at || 0) > seen && <span className="unreaddot" />}
+            </div>
+          ))}
+        </div>
+        <div className="btnrow" style={{ marginTop: 10 }}>
+          <button className="ghost sm" onClick={markAll}>{t('markAllRead')}</button>
+          <button className="ghost sm" onClick={() => setOpen(false)}>{t('cancel')}</button>
+        </div>
+      </Modal>
+    )}
+  </>);
+}
+
+// হিস্ট্রি: তারিখ রেঞ্জ + দিন ধরে তালিকা, সবাই দেখতে পায়
+function HistoryDialog({ onClose }) {
+  const { t, lang } = useLang();
+  const [entries, setEntries] = useState(null);
+  const [from, setFrom] = useState('');
+  const [to, setTo] = useState('');
+  useEffect(() => {
+    api.activityLog().then((r) => setEntries(r.entries || [])).catch(() => setEntries([]));
+  }, []);
+  const shown = (entries || []).filter((a) => {
+    if (!a.at) return false;
+    const d = new Date(a.at);
+    const ds = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    if (from && ds < from) return false;
+    if (to && ds > to) return false;
+    return true;
+  });
+  let lastDay = '';
+  return (
+    <Modal onClose={onClose}>
+      <h3>🕘 {t('historyTitle')}</h3>
+      <div className="datefilter">
+        <label>{t('fromDate')}<input type="date" value={from} max={to || undefined}
+          onChange={(e) => setFrom(e.target.value)} /></label>
+        <label>{t('toDate')}<input type="date" value={to} min={from || undefined}
+          onChange={(e) => setTo(e.target.value)} /></label>
+        {(from || to) && (
+          <button type="button" className="ghost sm datefilter-clear"
+            onClick={() => { setFrom(''); setTo(''); }}>{t('showAllDates')}</button>
+        )}
+      </div>
+      {entries === null ? <p className="dim">{t('loading')}</p>
+        : !shown.length ? <p className="dim">{t('historyEmpty')}</p> : (
+        <div className="actlist">
+          {shown.slice(0, 300).map((a) => {
+            const d = new Date(a.at);
+            const ds = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+            const head = ds !== lastDay ? ds : null;
+            lastDay = ds;
+            return (<div key={a.id}>
+              {head && <h4 className="actday">{fmtDate(head, lang)}</h4>}
+              <div className="actrow"><ActivityLine a={a} /></div>
+            </div>);
+          })}
+        </div>
+      )}
+      <div className="btnrow" style={{ marginTop: 10 }}>
+        <button className="ghost sm" onClick={onClose}>{t('cancel')}</button>
+      </div>
+    </Modal>
+  );
+}
+
+function Header({ session, onLogout, onRefresh, onTitleSaved, reloadKey }) {
   const { t, lang } = useLang();
   const [name, setName] = useState(session.mess.name);
   const [editing, setEditing] = useState(false);
@@ -762,6 +950,7 @@ function Header({ session, onLogout, onRefresh, onTitleSaved }) {
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
   const [lockDlg, setLockDlg] = useState(false);
+  const [histDlg, setHistDlg] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   // শিরোনাম এডিট: চলমান পিরিয়ড + কাস্টম শিরোনামের খসড়া
   const [titleDlg, setTitleDlg] = useState(false);
@@ -812,7 +1001,8 @@ function Header({ session, onLogout, onRefresh, onTitleSaved }) {
         <div className="mtitle">{name}</div>
         <div className="mcode">{t('messCodeLabel')} <b>{session.mess.join_code}</b> · {session.user.display_name}</div>
       </div>
-      <div className="headmenu-wrap">
+      <div className="headmenu-wrap headbtns">
+        <NotificationBell session={session} reloadKey={reloadKey} />
         <button className="ghost headmenu-btn" aria-label="Menu" aria-expanded={menuOpen}
           onClick={() => setMenuOpen((v) => !v)}>☰</button>
       </div>
@@ -824,6 +1014,7 @@ function Header({ session, onLogout, onRefresh, onTitleSaved }) {
           <button className="headmenu-item headmenu-close" onClick={() => setMenuOpen(false)}>✕ {t('cancel')}</button>
           {isAdmin && <button className="headmenu-item" onClick={() => { setMenuOpen(false); setDraft(name); setErr(''); setEditing(true); }}>{t('editMessName')}</button>}
           {isAdmin && <button className="headmenu-item" onClick={() => { setMenuOpen(false); openTitleDlg(); }}>{t('editPeriodTitle')}</button>}
+          <button className="headmenu-item" onClick={() => { setMenuOpen(false); setHistDlg(true); }}>{t('historyBtn')}</button>
           {onRefresh && <button className="headmenu-item" onClick={() => { setMenuOpen(false); onRefresh(); }}>{t('refreshBtn')}</button>}
           <button className="headmenu-item" onClick={() => { setMenuOpen(false); setLockDlg(true); }}>{t('lockSettings')}</button>
           <div className="headmenu-item headmenu-lang" onClick={() => setMenuOpen(false)}><LangToggle /></div>
@@ -832,6 +1023,7 @@ function Header({ session, onLogout, onRefresh, onTitleSaved }) {
       </>
     )}
       {lockDlg && <LockSettingsDialog session={session} onClose={() => setLockDlg(false)} />}
+      {histDlg && <HistoryDialog onClose={() => setHistDlg(false)} />}
       {editing && (
         <Modal onClose={() => setEditing(false)}>
           <h3>{t('editMessNameTitle')}</h3>
@@ -916,7 +1108,8 @@ function BazarByDate({ reloadKey }) {
               <div className="row" key={e.id}>
                 <div><b>{fmt(e.amount)}</b> · {catLabel(e.category, lang)}
                   {e.source === 'fund' && <span className="badge fundsrc">{t('srcFund')}</span>}<br />
-                  <small>{e.by}{e.expenseDate ? ` · 📅 ${fmtDate(e.expenseDate, lang)}` : ''}{e.note ? ` — ${e.note}` : ''}</small></div>
+                  <small>{e.by}{e.expenseDate ? ` · 📅 ${fmtDate(e.expenseDate, lang)}` : ''}{e.note ? ` — ${e.note}` : ''}</small>
+                  <ItemsView items={e.items} /></div>
                 <span className={`badge ${e.status}`}>{stLabel(e.status)}</span>
               </div>
             ))}
@@ -1311,6 +1504,8 @@ function ExpenseForm({ members, onDone }) {
 
 function SingleExpenseForm({ onDone }) {
   const { t, lang } = useLang();
+  const [itemMode, setItemMode] = useState(false);
+  const [items, setItems] = useState([emptyItem(), emptyItem()]);
   const [amount, setAmount] = useState('');
   const [cat, setCat] = useState(api.CATEGORIES[0]);
   const [note, setNote] = useState('');
@@ -1320,9 +1515,12 @@ function SingleExpenseForm({ onDone }) {
   const go = async (e) => {
     e.preventDefault(); setMsg('');
     if (!expDate) { setMsg(t('errPrefix') + t('expDateReq')); return; }
+    const clean = items.filter((it) => it.name.trim() && Number(it.price) > 0);
+    if (itemMode && !clean.length) { setMsg(t('errPrefix') + t('itemNeedOne')); return; }
     try {
-      await api.submitExpense(Number(amount), cat, note, { source, expenseDate: expDate });
-      setAmount(''); setNote('');
+      await api.submitExpense(Number(amount), cat, note,
+        { source, expenseDate: expDate, ...(itemMode ? { items: clean } : {}) });
+      setAmount(''); setNote(''); setItems([emptyItem(), emptyItem()]);
       setExpDate(new Date().toISOString().slice(0, 10));
       setSource('own');
       setMsg(t('sent'));
@@ -1332,8 +1530,14 @@ function SingleExpenseForm({ onDone }) {
   return (
     <form className="card" onSubmit={go}>
       <h3>{t('addExpense')}</h3>
-      <label>{t('amount')}<input type="number" min="1" step="any" value={amount}
-        onChange={(e) => setAmount(e.target.value)} placeholder={t('amountPh')} required /></label>
+      <div className="tabs sm">
+        <button type="button" className={!itemMode ? 'on' : ''} onClick={() => setItemMode(false)}>{t('singleMode')}</button>
+        <button type="button" className={itemMode ? 'on' : ''} onClick={() => setItemMode(true)}>🧾 {t('itemMode')}</button>
+      </div>
+      {itemMode
+        ? <ItemRows items={items} setItems={setItems} />
+        : <label>{t('amount')}<input type="number" min="1" step="any" value={amount}
+            onChange={(e) => setAmount(e.target.value)} placeholder={t('amountPh')} required /></label>}
       <label>{t('expDateLabel')}<input type="date" value={expDate}
         onChange={(e) => setExpDate(e.target.value)} required /></label>
       <label>{t('srcLabel')}
@@ -1452,12 +1656,20 @@ function ExpenseEditDialog({ expense, onClose, onDone }) {
   const [note, setNote] = useState(expense.note || '');
   const [expDate, setExpDate] = useState(expense.expenseDate || new Date().toISOString().slice(0, 10));
   const [source, setSource] = useState(expense.source === 'fund' ? 'fund' : 'own');
+  const [itemMode, setItemMode] = useState(Array.isArray(expense.items) && expense.items.length > 0);
+  const [items, setItems] = useState(
+    Array.isArray(expense.items) && expense.items.length
+      ? expense.items.map((it) => ({ ...it, qty: it.qty ?? '', price: String(it.price ?? '') }))
+      : [emptyItem(), emptyItem()]);
   const [msg, setMsg] = useState('');
   const [busy, setBusy] = useState(false);
   const go = async (e) => {
-    e.preventDefault(); setMsg(''); setBusy(true);
+    e.preventDefault(); setMsg('');
+    const clean = items.filter((it) => String(it.name).trim() && Number(it.price) > 0);
+    if (itemMode && !clean.length) { setMsg(t('errPrefix') + t('itemNeedOne')); return; }
+    setBusy(true);
     try {
-      await api.updateExpense(expense.id, { amount: Number(amount), category: cat, note, source, expenseDate: expDate });
+      await api.updateExpense(expense.id, { amount: Number(amount), category: cat, note, source, expenseDate: expDate, items: itemMode ? clean : null });
       onDone();
     } catch (e2) { setMsg(t('errPrefix') + e2.message); }
     setBusy(false);
@@ -1466,8 +1678,14 @@ function ExpenseEditDialog({ expense, onClose, onDone }) {
     <Modal onClose={onClose}>
       <form onSubmit={go}>
         <h3>{t('editExpense')}</h3>
-        <label>{t('amount')}<input type="number" min="1" step="any" value={amount}
-          onChange={(e) => setAmount(e.target.value)} required /></label>
+        <div className="tabs sm">
+          <button type="button" className={!itemMode ? 'on' : ''} onClick={() => setItemMode(false)}>{t('singleMode')}</button>
+          <button type="button" className={itemMode ? 'on' : ''} onClick={() => setItemMode(true)}>🧾 {t('itemMode')}</button>
+        </div>
+        {itemMode
+          ? <ItemRows items={items} setItems={setItems} />
+          : <label>{t('amount')}<input type="number" min="1" step="any" value={amount}
+              onChange={(e) => setAmount(e.target.value)} required /></label>}
         <label>{t('expDateLabel')}<input type="date" value={expDate}
           onChange={(e) => setExpDate(e.target.value)} required /></label>
         <label>{t('srcLabel')}
@@ -1539,7 +1757,7 @@ function AdminApp({ session, onLogout }) {
 
   return (
     <div className="wrap">
-      <Header session={session} onLogout={onLogout} onRefresh={refresh} onTitleSaved={(ct) => setData((d) => (d ? { ...d, month: { ...d.month, customTitle: ct } } : d))} />
+      <Header session={session} onLogout={onLogout} onRefresh={refresh} onTitleSaved={(ct) => setData((d) => (d ? { ...d, month: { ...d.month, customTitle: ct } } : d))} reloadKey={reload} />
       <div className="tabs">
         {[['dash', t('tabDash')], ['add', t('tabAdd')], ['pending', t('tabPending')], ['members', t('tabMembers')],
           ['adv', t('tabAdv')], ['month', t('tabPeriod')]].map(([k, l]) => (
@@ -1635,6 +1853,7 @@ function ExpenseList({ items, admin, onDone }) {
               {e.expenseDate && <span className="exp-date">📅 {fmtDate(e.expenseDate, lang)}</span>}
             </div>
             {e.note && <div className="exp-note">{e.note}</div>}
+            <ItemsView items={e.items} />
           </div>
           <div className="exp-side">
             <span className={`badge ${e.status}`}>{stLabel(e.status)}</span>
@@ -1718,6 +1937,7 @@ function PendingList({ items, onDone }) {
           <p><b>{fmt(e.amount)}</b> · {catLabel(e.category, lang)} — {e.by}
             {e.source === 'fund' && <span className="badge fundsrc">{t('srcFund')}</span>}<br />
             <small>{e.expenseDate ? `📅 ${fmtDate(e.expenseDate, lang)} · ` : ''}{e.note || t('noNote')}</small></p>
+          <ItemsView items={e.items} />
           <input placeholder={t('noteOpt')} value={note[e.id] || ''}
             onChange={(ev) => setNote({ ...note, [e.id]: ev.target.value })} />
           <div className="btnrow">
@@ -1999,7 +2219,7 @@ function MemberApp({ session, onLogout }) {
 
   return (
     <div className="wrap">
-      <Header session={session} onLogout={onLogout} onRefresh={refresh} onTitleSaved={(ct) => setData((d) => (d ? { ...d, month: { ...d.month, customTitle: ct } } : d))} />
+      <Header session={session} onLogout={onLogout} onRefresh={refresh} onTitleSaved={(ct) => setData((d) => (d ? { ...d, month: { ...d.month, customTitle: ct } } : d))} reloadKey={reload} />
       <div className="tabs">
         {[['dash', t('tabDash')], ['add', t('tabAdd')], ['month', t('tabPeriod')]].map(([k, l]) => (
           <button key={k} className={tab === k ? 'on' : ''} onClick={() => setTab(k)}>{l}</button>
