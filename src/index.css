@@ -450,3 +450,5 @@ button.iconbtn {
 .itemrow input, .itemrow select { min-width: 0; width: 100%; }
 .itemrow-foot { justify-content: space-between; align-items: center; }
 .exp-items { color: var(--muted); font-size: .88rem; margin-top: 4px; line-height: 1.55; }
+
+/* deploy retry 2026-12-22 */
