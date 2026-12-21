@@ -1,4 +1,4 @@
-import { useState, useEffect, Component, createContext, useContext } from 'react';
+import { useState, useEffect, useRef, Component, createContext, useContext } from 'react';
 import * as api from './lib/api';
 import * as lock from './lib/appLock';
 import { STR, catLabel } from './lib/strings';
@@ -194,15 +194,96 @@ function LockShell({ session, children }) {
   );
 }
 
+// 3x3 ডট প্যাটার্ন প্যাড — আঙুল/মাউস টেনে আঁকলেই ক্রম পাঠায়
+function PatternPad({ onComplete, bad = false }) {
+  const ref = useRef(null);
+  const [seq, setSeq] = useState([]);
+  const [pos, setPos] = useState(null);
+  const drawing = useRef(false);
+  const posOf = (i) => ({ x: 40 + (i % 3) * 80, y: 40 + Math.floor(i / 3) * 80 });
+  const local = (e) => {
+    const r = ref.current.getBoundingClientRect();
+    return { x: ((e.clientX - r.left) / r.width) * 240, y: ((e.clientY - r.top) / r.height) * 240 };
+  };
+  const hit = (p, cur) => {
+    for (let i = 0; i < 9; i++) {
+      if (cur.includes(i)) continue;
+      const c = posOf(i);
+      if (Math.hypot(p.x - c.x, p.y - c.y) < 34) return i;
+    }
+    return -1;
+  };
+  const down = (e) => {
+    e.preventDefault();
+    ref.current.setPointerCapture?.(e.pointerId);
+    drawing.current = true;
+    const p = local(e); setPos(p);
+    const i = hit(p, []);
+    setSeq(i >= 0 ? [i] : []);
+  };
+  const move = (e) => {
+    if (!drawing.current) return;
+    const p = local(e); setPos(p);
+    setSeq((cur) => {
+      const i = hit(p, cur);
+      return i >= 0 ? [...cur, i] : cur;
+    });
+  };
+  const up = () => {
+    if (!drawing.current) return;
+    drawing.current = false; setPos(null);
+    if (seq.length) onComplete(seq.join('-'));
+    setTimeout(() => setSeq([]), 350);
+  };
+  const pts = seq.map((i) => posOf(i));
+  const line = [...pts, ...(pos && pts.length ? [pos] : [])]
+    .map((p) => `${p.x},${p.y}`).join(' ');
+  return (
+    <div ref={ref} className={`patternpad${bad ? ' bad' : ''}`}
+      onPointerDown={down} onPointerMove={move}
+      onPointerUp={up} onPointerCancel={up}>
+      <svg viewBox="0 0 240 240">
+        {pts.length > 0 && <polyline className="pline" points={line} />}
+      </svg>
+      {Array.from({ length: 9 }, (_, i) => {
+        const c = posOf(i);
+        return <span key={i} className={`pdot${seq.includes(i) ? ' on' : ''}`}
+          style={{ left: `${(c.x / 240) * 100}%`, top: `${(c.y / 240) * 100}%` }} />;
+      })}
+    </div>
+  );
+}
+
+// প্যাটার্ন সেট: দুইবার একই প্যাটার্ন আঁকলে সেভ হয়
+function PatternSetter({ session, onDone }) {
+  const { t } = useLang();
+  const [first, setFirst] = useState(null);
+  const [err, setErr] = useState('');
+  const [bad, setBad] = useState(0);
+  const draw = async (seq) => {
+    setErr('');
+    if (seq.split('-').length < 4) { setErr(t('lockPatternShort')); setBad((n) => n + 1); return; }
+    if (!first) { setFirst(seq); return; }
+    if (seq !== first) {
+      setFirst(null); setErr(t('lockPatternMismatch')); setBad((n) => n + 1); return;
+    }
+    await lock.setPattern(session, seq);
+    onDone();
+  };
+  return (<>
+    <p className="hint">{first ? t('lockPatternAgain') : t('lockPatternDraw')}</p>
+    <PatternPad key={bad} bad={bad > 0} onComplete={draw} />
+    {err && <p className="err">{err}</p>}
+  </>);
+}
+
 function LockSetupScreen({ session, onDone }) {
   const { t } = useLang();
   const [pin, setPin] = useState('');
   const [pin2, setPin2] = useState('');
   const [err, setErr] = useState('');
-  const [fingerOk, setFingerOk] = useState(null);
-  const [useFinger, setUseFinger] = useState(false);
   const [busy, setBusy] = useState(false);
-  useEffect(() => { lock.fingerprintAvailable().then(setFingerOk); }, []);
+  const [stage, setStage] = useState('pin'); // pin -> pattern (ঐচ্ছিক)
   const go = async (e) => {
     e.preventDefault(); setErr('');
     if (pin.length < 4) { setErr(t('lockTooShort')); return; }
@@ -210,37 +291,27 @@ function LockSetupScreen({ session, onDone }) {
     setBusy(true);
     try {
       await lock.setPin(session, pin);
-      if (useFinger) {
-        try { await lock.enrollFingerprint(session); }
-        catch {
-          // সৎভাবে জানাও: PIN সেট হয়েছে, ফিঙ্গারপ্রিন্ট হয়নি
-          setUseFinger(false); setBusy(false);
-          setErr(t('lockFingerUnavailable'));
-          return;
-        }
-      }
-      onDone();
+      setStage('pattern');
     } catch (e2) { setErr(e2.message); setBusy(false); }
   };
   return (
     <LockShell session={session}>
-      <h3>{t('lockSetupTitle')}</h3>
-      <p className="hint">{t('lockSetupHint')}</p>
-      <form onSubmit={go}>
-        <label>{t('lockPin')}<input type="password" value={pin} autoFocus
-          onChange={(e) => setPin(e.target.value)} placeholder="••••" /></label>
-        <label>{t('lockPinAgain')}<input type="password" value={pin2}
-          onChange={(e) => setPin2(e.target.value)} placeholder="••••" /></label>
-        {/* ফিঙ্গারপ্রিন্ট অপশন সবসময় দেখা যাবে — সাপোর্ট না থাকলে সৎ বার্তা */}
-        <label className="checkrow" style={{ marginTop: 12 }}>
-          <input type="checkbox" checked={useFinger} disabled={fingerOk === false}
-            onChange={(e) => setUseFinger(e.target.checked)} />
-          {t('lockFingerBtn')}
-        </label>
-        {fingerOk === false && <p className="hint">{t('lockFingerUnavailable')}</p>}
-        {err && <p className="err">{err}</p>}
-        <button className="lockbtn" disabled={busy}>{t('lockSetBtn')}</button>
-      </form>
+      {stage === 'pin' ? (<>
+        <h3>{t('lockSetupTitle')}</h3>
+        <p className="hint">{t('lockSetupHint')}</p>
+        <form onSubmit={go}>
+          <label>{t('lockPin')}<input type="password" value={pin} autoFocus
+            onChange={(e) => setPin(e.target.value)} placeholder="••••" /></label>
+          <label>{t('lockPinAgain')}<input type="password" value={pin2}
+            onChange={(e) => setPin2(e.target.value)} placeholder="••••" /></label>
+          {err && <p className="err">{err}</p>}
+          <button className="lockbtn" disabled={busy}>{t('lockSetBtn')}</button>
+        </form>
+      </>) : (<>
+        <h3>{t('lockPatternTitle')}</h3>
+        <PatternSetter session={session} onDone={onDone} />
+        <button className="ghost lockbtn2" onClick={onDone}>{t('lockSkip')}</button>
+      </>)}
     </LockShell>
   );
 }
@@ -253,7 +324,8 @@ function LockScreen({ session, onUnlock, onRecovered }) {
   const [forgot, setForgot] = useState(false);
   const [acctPw, setAcctPw] = useState('');
   const [busy, setBusy] = useState(false);
-  const hasFinger = lock.hasFingerprint(session);
+  const hasPattern = lock.hasPattern(session);
+  const [mode, setMode] = useState(hasPattern ? 'pattern' : 'pin');
 
   const fail = (msg) => { setErr(msg); setShake((n) => n + 1); };
   const go = async (e) => {
@@ -261,11 +333,11 @@ function LockScreen({ session, onUnlock, onRecovered }) {
     if (await lock.verifyPin(session, pin)) onUnlock();
     else { setPin(''); fail(t('lockWrong')); }
   };
-  const finger = async () => {
+  const draw = async (seq) => {
     setErr('');
-    if (!hasFinger) { fail(t('lockFingerUnavailable')); return; }
-    try { await lock.unlockWithFingerprint(session); onUnlock(); }
-    catch { fail(t('lockFingerFail')); }
+    if (seq.split('-').length < 4) { fail(t('lockPatternShort')); return; }
+    if (await lock.verifyPattern(session, seq)) onUnlock();
+    else fail(t('lockPatternWrong'));
   };
   const recover = async (e) => {
     e.preventDefault(); setErr(''); setBusy(true);
@@ -280,16 +352,27 @@ function LockScreen({ session, onUnlock, onRecovered }) {
   return (
     <LockShell session={session}>
       {!forgot ? (<>
-        <p className="hint">{t('lockEnterHint')}</p>
-        <form key={shake} className={shake ? 'lockshake' : ''} onSubmit={go}>
-          <label>{t('lockPin')}<input type="password" value={pin} autoFocus
-            onChange={(e) => setPin(e.target.value)} placeholder="••••" /></label>
+        {mode === 'pattern' && hasPattern ? (<>
+          <p className="hint">{t('lockPatternDraw')}</p>
+          <div key={shake} className={shake ? 'lockshake' : ''}>
+            <PatternPad bad={shake > 0} onComplete={draw} />
+          </div>
           {err && <p className="err">{err}</p>}
-          <button className="lockbtn">{t('lockUnlockBtn')}</button>
-        </form>
-        {/* পাসওয়ার্ডের পাশাপাশি ফিঙ্গারপ্রিন্ট বাটন সবসময় থাকবে */}
-        <button className="ghost lockbtn2" onClick={finger}>{t('lockFingerUnlock')}</button>
-        {!hasFinger && <p className="hint">{t('lockFingerUnavailable')}</p>}
+          <button className="ghost lockbtn2" onClick={() => { setMode('pin'); setErr(''); }}>
+            {t('lockUsePassword')}</button>
+        </>) : (<>
+          <p className="hint">{t('lockEnterHint')}</p>
+          <form key={shake} className={shake ? 'lockshake' : ''} onSubmit={go}>
+            <label>{t('lockPin')}<input type="password" value={pin} autoFocus
+              onChange={(e) => setPin(e.target.value)} placeholder="••••" /></label>
+            {err && <p className="err">{err}</p>}
+            <button className="lockbtn">{t('lockUnlockBtn')}</button>
+          </form>
+          {hasPattern
+            ? <button className="ghost lockbtn2" onClick={() => { setMode('pattern'); setErr(''); }}>
+                {t('lockUsePattern')}</button>
+            : <p className="hint">{t('lockPatternHint')}</p>}
+        </>)}
         <p className="hint"><a href="#" onClick={(e) => { e.preventDefault(); setForgot(true); setErr(''); }}>
           {t('lockForgot')}</a></p>
       </>) : (<>
@@ -307,7 +390,7 @@ function LockScreen({ session, onUnlock, onRecovered }) {
   );
 }
 
-// হেডার থেকে লক সেটিংস: PIN বদল + ফিঙ্গারপ্রিন্ট চালু/বন্ধ
+// হেডার থেকে লক সেটিংস: পাসওয়ার্ড বদল + প্যাটার্ন সেট/বদল/বন্ধ
 function LockSettingsDialog({ session, onClose }) {
   const { t } = useLang();
   const [cur, setCur] = useState('');
@@ -315,9 +398,8 @@ function LockSettingsDialog({ session, onClose }) {
   const [next2, setNext2] = useState('');
   const [msg, setMsg] = useState('');
   const [err, setErr] = useState('');
-  const [fingerOk, setFingerOk] = useState(null);
-  const [hasFinger, setHasFinger] = useState(() => lock.hasFingerprint(session));
-  useEffect(() => { lock.fingerprintAvailable().then(setFingerOk); }, []);
+  const [hasPattern, setHasPattern] = useState(() => lock.hasPattern(session));
+  const [settingPattern, setSettingPattern] = useState(false);
   const change = async (e) => {
     e.preventDefault(); setErr(''); setMsg('');
     if (!(await lock.verifyPin(session, cur))) { setErr(t('lockWrong')); return; }
@@ -326,14 +408,6 @@ function LockSettingsDialog({ session, onClose }) {
     await lock.setPin(session, next);
     setCur(''); setNext(''); setNext2('');
     setMsg(t('lockChanged'));
-  };
-  const toggleFinger = async () => {
-    setErr(''); setMsg('');
-    if (hasFinger) { lock.removeFingerprint(session); setHasFinger(false); return; }
-    try {
-      await lock.enrollFingerprint(session);
-      setHasFinger(true); setMsg(t('lockFingerOn'));
-    } catch { setErr(t('lockFingerUnavailable')); }
   };
   return (
     <Modal onClose={onClose}>
@@ -353,11 +427,22 @@ function LockSettingsDialog({ session, onClose }) {
         </div>
       </form>
       <hr />
-      {hasFinger
-        ? <><p className="hint">{t('lockFingerOn')}</p>
-            <button className="ghost lockbtn2" onClick={toggleFinger}>{t('lockFingerOffBtn')}</button></>
-        : <><button className="ghost lockbtn2" onClick={toggleFinger}>{t('lockFingerBtn')}</button>
-            {fingerOk === false && <p className="hint">{t('lockFingerUnavailable')}</p>}</>}
+      <h3>{t('lockPatternTitle')}</h3>
+      {settingPattern ? (<>
+        <PatternSetter session={session} onDone={() => {
+          setSettingPattern(false); setHasPattern(true); setMsg(t('lockPatternSet'));
+        }} />
+        <button className="ghost lockbtn2" onClick={() => setSettingPattern(false)}>
+          {t('cancel')}</button>
+      </>) : (<>
+        {hasPattern && <p className="hint">{t('lockPatternOn')}</p>}
+        <button className="ghost lockbtn2" onClick={() => { setErr(''); setMsg(''); setSettingPattern(true); }}>
+          {t('lockPatternSetBtn')}</button>
+        {hasPattern && (
+          <button className="ghost lockbtn2" onClick={() => {
+            lock.removePattern(session); setHasPattern(false);
+          }}>{t('lockPatternOffBtn')}</button>)}
+      </>)}
     </Modal>
   );
 }

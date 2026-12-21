@@ -346,3 +346,20 @@ hr { border: none; border-top: 1px solid var(--line); margin: 14px 0; }
 @media (prefers-reduced-motion: reduce) {
   .lockcard, .lockring, .lockshake { animation: none; }
 }
+/* প্যাটার্ন লক (3x3 ডট) */
+.patternpad {
+  position: relative; width: 240px; height: 240px; margin: 14px auto 6px;
+  touch-action: none; user-select: none; -webkit-user-select: none;
+  -webkit-tap-highlight-color: transparent; cursor: pointer;
+}
+.patternpad svg { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+.patternpad .pline { stroke: #e11d48; stroke-width: 5; stroke-linecap: round; fill: none; opacity: .85; }
+.pdot {
+  position: absolute; width: 22px; height: 22px; margin: -11px 0 0 -11px;
+  border-radius: 50%; background: #fff; border: 3px solid #cbd5e1;
+  transition: transform .12s ease, background .12s ease, border-color .12s ease;
+  pointer-events: none;
+}
+.pdot.on { background: #e11d48; border-color: #e11d48; transform: scale(1.35); box-shadow: 0 0 0 8px rgba(225,29,72,.15); }
+.patternpad.bad .pline { stroke: #94a3b8; }
+.patternpad.bad .pdot.on { background: #94a3b8; border-color: #94a3b8; box-shadow: none; }

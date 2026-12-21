@@ -58,6 +58,34 @@ export async function verifyPin(session, pin) {
   return (await sha256Hex(`${lock.salt}:${pin}`)) === lock.hash;
 }
 
+/* ---------- প্যাটার্ন লক (3x3 ডট) ----------
+   প্যাটার্ন = ডট নম্বরের ক্রম (যেমন "0-1-2-5-8"), PIN-এর মতোই
+   সল্টসহ SHA-256 হ্যাশ করে রাখা হয়, আসল প্যাটার্ন রাখা হয় না। */
+
+export async function setPattern(session, seq) {
+  const prev = getLock(session) || {};
+  const patternSalt = randomHex(16);
+  const patternHash = await sha256Hex(`${patternSalt}:pattern:${seq}`);
+  saveLock(session, { ...prev, patternSalt, patternHash });
+}
+
+export async function verifyPattern(session, seq) {
+  const lock = getLock(session);
+  if (!lock || !lock.patternHash) return false;
+  return (await sha256Hex(`${lock.patternSalt}:pattern:${seq}`)) === lock.patternHash;
+}
+
+export function hasPattern(session) {
+  return !!getLock(session)?.patternHash;
+}
+
+export function removePattern(session) {
+  const lock = getLock(session);
+  if (!lock) return;
+  const { patternSalt, patternHash, ...rest } = lock;
+  saveLock(session, rest);
+}
+
 /* ---------- ফিঙ্গারপ্রিন্ট (WebAuthn) ---------- */
 
 const b64url = (buf) =>
