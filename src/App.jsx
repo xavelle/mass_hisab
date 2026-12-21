@@ -441,17 +441,50 @@ function SignupForm({ onDone }) {
 
 function Header({ session, onLogout, onRefresh }) {
   const { t } = useLang();
+  const [name, setName] = useState(session.mess.name);
+  const [editing, setEditing] = useState(false);
+  const [draft, setDraft] = useState(session.mess.name);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState('');
+  const isAdmin = session.user.role === 'admin';
+  const saveName = async () => {
+    setBusy(true); setErr('');
+    try {
+      const saved = await api.renameMess(draft);
+      setName(saved);
+      try {
+        const s2 = JSON.parse(localStorage.getItem('mh_session'));
+        if (s2 && s2.mess) { s2.mess.name = saved; localStorage.setItem('mh_session', JSON.stringify(s2)); }
+      } catch { /* session cache আপডেট না হলেও নাম সার্ভারে সংরক্ষিত */ }
+      setEditing(false);
+      if (onRefresh) onRefresh();
+    } catch (e) { setErr(e.message); }
+    setBusy(false);
+  };
   return (
     <header className="topbar">
       <div>
-        <div className="mtitle">{session.mess.name}</div>
+        <div className="mtitle">{name}</div>
         <div className="mcode">{t('messCodeLabel')} <b>{session.mess.join_code}</b> · {session.user.display_name}</div>
       </div>
       <div className="btnrow">
+        {isAdmin && <button className="ghost" onClick={() => { setDraft(name); setErr(''); setEditing(true); }}>{t('editMessName')}</button>}
         {onRefresh && <button className="ghost" onClick={onRefresh}>{t('refreshBtn')}</button>}
         <LangToggle />
         <button className="ghost" onClick={onLogout}>{t('logout')}</button>
       </div>
+      {editing && (
+        <Modal onClose={() => setEditing(false)}>
+          <h3>{t('editMessNameTitle')}</h3>
+          <label>{t('messName')}<input value={draft} onChange={(e) => setDraft(e.target.value)}
+            placeholder={t('messNamePh')} autoFocus /></label>
+          {err && <p className="err">{err}</p>}
+          <div className="actions">
+            <button className="ghost" onClick={() => setEditing(false)}>{t('cancel')}</button>
+            <button disabled={busy || draft.trim().length < 2} onClick={saveName}>{busy ? t('saving') : t('save')}</button>
+          </div>
+        </Modal>
+      )}
     </header>
   );
 }

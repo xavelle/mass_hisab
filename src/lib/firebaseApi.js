@@ -407,7 +407,7 @@ export async function findMyMesses(idValue) {
       if (!mSnap.exists()) continue;
       const uSnap = await getDoc(doc(db, 'messes', e.messId, 'users', e.userId));
       out.push({
-        mess_name: mSnap.data().name,
+        mess_name: await messDisplayName(db, e.messId, mSnap.data().name),
         join_code: mSnap.data().joinCode,
         username: uSnap.exists() ? uSnap.data().username : '',
         display_name: uSnap.exists() ? uSnap.data().displayName : '',
@@ -553,7 +553,7 @@ export async function login(joinCode, username, password) {
   return {
     token,
     user: publicUser(u),
-    mess: { id: messId, name: m.name, join_code: m.joinCode },
+    mess: { id: messId, name: await messDisplayName(db, messId, m.name), join_code: m.joinCode },
   };
 }
 
@@ -573,6 +573,34 @@ export async function members() {
   const { db, mess } = await sessionCtx();
   const snap = await getDocs(query(usersCol(db, mess.id), orderBy('createdAt')));
   return snap.docs.map((d) => publicUser({ id: d.id, ...d.data() }));
+}
+
+// ---------- mess name (admin edit) ----------
+// firestore.rules mess doc update আটকে রাখে (allow update: if false),
+// তাই এডিট করা নাম অ্যাডমিন user doc-এ messDisplayName হিসেবে থাকে
+// (users update tokenOk দিয়ে অনুমোদিত)। Rules ভবিষ্যতে খুললে
+// renameMess mess doc-ও আপডেট করার চেষ্টা করে।
+async function messDisplayName(db, messId, fallback) {
+  try {
+    const snap = await getDocs(query(usersCol(db, messId), where('role', '==', 'admin')));
+    for (const d of snap.docs) {
+      const n = d.data().messDisplayName;
+      if (n && String(n).trim()) return String(n).trim();
+    }
+  } catch { /* fallback নামই চলবে */ }
+  return fallback;
+}
+
+export async function renameMess(newName) {
+  const { db, token, me, mess } = await sessionCtx();
+  requireAdmin(me);
+  const name = String(newName || '').trim();
+  if (name.length < 2) throw new Error('মেসের নাম কমপক্ষে ২ অক্ষরের হতে হবে');
+  const snap = await getDocs(query(usersCol(db, mess.id), where('role', '==', 'admin')));
+  await Promise.all(snap.docs.map((d) =>
+    updateDoc(doc(db, 'messes', mess.id, 'users', d.id), { messDisplayName: name, tok: token })));
+  try { await updateDoc(doc(db, 'messes', mess.id), { name, tok: token }); } catch { /* rules বন্ধ থাকলে override-ই যথেষ্ট */ }
+  return name;
 }
 
 export async function addMember(username, password, displayName, phone) {

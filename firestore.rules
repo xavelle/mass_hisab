@@ -72,7 +72,12 @@ service cloud.firestore {
       allow create: if request.resource.data.name is string
                     && request.resource.data.name.size() >= 2
                     && request.resource.data.joinCode is string;
-      allow update, delete: if false; // app কখনো mess doc বদলায় না
+      // অ্যাডমিন মেসের নাম এডিট: tokenOk + শুধু name/tok বদলানো যাবে
+      allow update: if tokenOk(request.resource.data.tok, messId)
+                    && request.resource.data.diff(resource.data).changedKeys().hasOnly(['name', 'tok'])
+                    && request.resource.data.name is string
+                    && request.resource.data.name.size() >= 2;
+      allow delete: if false;
 
       // ---------- users ----------
       match /users/{userId} {
