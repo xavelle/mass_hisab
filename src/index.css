@@ -317,7 +317,7 @@ hr { border: none; border-top: 1px solid var(--line); margin: 14px 0; }
   backdrop-filter: blur(3px);
 }
 .dialog, .confirmbox {
-  background: #fff; border-radius: 24px; padding: 24px;
+  background: #fff; color: var(--ink); border-radius: 24px; padding: 24px;
   width: 100%; max-width: 420px; max-height: 90vh; overflow-y: auto;
   box-shadow: 0 24px 60px rgba(0, 0, 0, .35);
   animation: pop .3s var(--ease) both;
@@ -444,11 +444,58 @@ button.iconbtn {
 .actday { margin: 14px 0 4px; color: var(--red-dark); }
 .itemrows { margin: 6px 0 12px; }
 .itemrow {
-  display: grid; grid-template-columns: 1fr 64px 76px 76px 44px;
-  gap: 6px; align-items: center; margin-bottom: 8px;
+  display: grid; grid-template-columns: 1fr 56px 72px 72px 40px;
+  gap: 5px; align-items: center; margin-bottom: 8px;
 }
-.itemrow input, .itemrow select { min-width: 0; width: 100%; }
+.itemrow input, .itemrow select { min-width: 0; width: 100%; padding: 11px 8px; }
+/* আইটেম ধরে অপশন বড় ও স্পষ্ট (2026-12-22) */
+.tabs.modetoggle { gap: 10px; margin: 10px 0 14px; }
+.tabs.modetoggle button {
+  flex: 1 1 40%; padding: 16px 10px; font-size: 1.05rem;
+  border: 2px solid var(--line); border-radius: 16px;
+}
+.tabs.modetoggle button.itemmode-btn {
+  background: #fff1f2; color: var(--red-dark);
+  border: 2px solid var(--red);
+  box-shadow: 0 8px 18px rgba(225, 29, 46, .18);
+}
+.tabs.modetoggle button.itemmode-btn.on {
+  background: linear-gradient(135deg, var(--red), var(--red2));
+  color: #fff; border-color: transparent;
+}
 .itemrow-foot { justify-content: space-between; align-items: center; }
 .exp-items { color: var(--muted); font-size: .88rem; margin-top: 4px; line-height: 1.55; }
+
+/* নোটিফিকেশন শিট: হেডারের বাইরে পুরো ওভারলে, গাঢ় লেখা (2026-12-22) */
+.notif-backdrop {
+  position: fixed; inset: 0; z-index: 100;
+  background: rgba(10,10,14,.5); backdrop-filter: blur(3px);
+  animation: fadeIn .2s ease both;
+}
+.notif-sheet {
+  position: fixed; left: 12px; right: 12px;
+  bottom: calc(12px + env(safe-area-inset-bottom, 0px));
+  max-width: 636px; margin: 0 auto;
+  max-height: calc(100dvh - 24px);
+  display: flex; flex-direction: column;
+  background: #fff; color: var(--ink);
+  border-radius: 24px; padding: 18px 16px 14px;
+  box-shadow: 0 24px 60px rgba(0,0,0,.35);
+  animation: rise .25s var(--ease) both;
+}
+.notif-head {
+  display: flex; align-items: center; justify-content: space-between;
+  gap: 10px; margin-bottom: 8px;
+}
+.notif-head h3 { color: var(--ink); font-size: 1.15rem; }
+button.notif-close {
+  width: 40px; height: 40px; padding: 0; flex-shrink: 0;
+  border-radius: 50%; font-size: 1rem; color: var(--red-dark);
+  display: flex; align-items: center; justify-content: center;
+}
+.notif-list { flex: 1; min-height: 0; max-height: none; overflow-y: auto; color: var(--ink); }
+.notif-sheet .actrow { color: var(--ink); }
+.notif-sheet .actrow.unread { background: #fff1f2; color: var(--ink); }
+.notif-foot { margin-top: 12px; }
 
 /* deploy retry 2026-12-22 */

@@ -1,4 +1,5 @@
 import { useState, useEffect, useRef, Component, createContext, useContext } from 'react';
+import { createPortal } from 'react-dom';
 import * as api from './lib/api';
 import * as lock from './lib/appLock';
 import { STR, catLabel } from './lib/strings';
@@ -868,23 +869,33 @@ function NotificationBell({ session, reloadKey }) {
       </svg>
       {unread > 0 && <span className="bellbadge">{unread > 99 ? '99+' : unread}</span>}
     </button>
-    {open && (
-      <Modal onClose={() => setOpen(false)}>
-        <h3>🔔 {t('notifTitle')}</h3>
-        {!entries.length && <p className="dim">{t('notifEmpty')}</p>}
-        <div className="actlist">
-          {entries.slice(0, 50).map((a) => (
-            <div key={a.id} className={`actrow${a.byId !== meId && (a.at || 0) > seen ? ' unread' : ''}`}>
-              <ActivityLine a={a} />
-              {a.byId !== meId && (a.at || 0) > seen && <span className="unreaddot" />}
-            </div>
-          ))}
+    {open && createPortal(
+      // হেডারের বাইরে (body-তে) রেন্ডার — হেডারের overflow/transform প্যানেল কেটে দিত
+      // আর সাদা লেখা হালকা পেছনে পড়া যেত না; মেনু শিটের মতো পুরো ওভারলে শিট।
+      <div className="notif-backdrop" onClick={() => setOpen(false)}>
+        <div className="notif-sheet" role="dialog" aria-label={t('notifTitle')}
+          onClick={(e) => e.stopPropagation()}>
+          <div className="notif-head">
+            <h3>🔔 {t('notifTitle')}</h3>
+            <button className="ghost sm notif-close" aria-label={t('cancel')}
+              onClick={() => setOpen(false)}>✕</button>
+          </div>
+          {!entries.length && <p className="dim">{t('notifEmpty')}</p>}
+          <div className="actlist notif-list">
+            {entries.slice(0, 50).map((a) => (
+              <div key={a.id} className={`actrow${a.byId !== meId && (a.at || 0) > seen ? ' unread' : ''}`}>
+                <ActivityLine a={a} />
+                {a.byId !== meId && (a.at || 0) > seen && <span className="unreaddot" />}
+              </div>
+            ))}
+          </div>
+          <div className="btnrow notif-foot">
+            <button className="ghost sm" onClick={markAll}>{t('markAllRead')}</button>
+            <button className="ghost sm" onClick={() => setOpen(false)}>{t('cancel')}</button>
+          </div>
         </div>
-        <div className="btnrow" style={{ marginTop: 10 }}>
-          <button className="ghost sm" onClick={markAll}>{t('markAllRead')}</button>
-          <button className="ghost sm" onClick={() => setOpen(false)}>{t('cancel')}</button>
-        </div>
-      </Modal>
+      </div>,
+      document.body,
     )}
   </>);
 }
@@ -1530,9 +1541,9 @@ function SingleExpenseForm({ onDone }) {
   return (
     <form className="card" onSubmit={go}>
       <h3>{t('addExpense')}</h3>
-      <div className="tabs sm">
+      <div className="tabs modetoggle">
         <button type="button" className={!itemMode ? 'on' : ''} onClick={() => setItemMode(false)}>{t('singleMode')}</button>
-        <button type="button" className={itemMode ? 'on' : ''} onClick={() => setItemMode(true)}>🧾 {t('itemMode')}</button>
+        <button type="button" className={`itemmode-btn${itemMode ? ' on' : ''}`} onClick={() => setItemMode(true)}>{t('itemModeBtn')}</button>
       </div>
       {itemMode
         ? <ItemRows items={items} setItems={setItems} />
