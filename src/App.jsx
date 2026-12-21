@@ -199,7 +199,7 @@ function LockSetupScreen({ session, onDone }) {
   const [pin, setPin] = useState('');
   const [pin2, setPin2] = useState('');
   const [err, setErr] = useState('');
-  const [fingerOk, setFingerOk] = useState(false);
+  const [fingerOk, setFingerOk] = useState(null);
   const [useFinger, setUseFinger] = useState(false);
   const [busy, setBusy] = useState(false);
   useEffect(() => { lock.fingerprintAvailable().then(setFingerOk); }, []);
@@ -212,7 +212,12 @@ function LockSetupScreen({ session, onDone }) {
       await lock.setPin(session, pin);
       if (useFinger) {
         try { await lock.enrollFingerprint(session); }
-        catch { /* ফিঙ্গারপ্রিন্ট না হলেও PIN সেট হয়ে গেছে */ }
+        catch {
+          // সৎভাবে জানাও: PIN সেট হয়েছে, ফিঙ্গারপ্রিন্ট হয়নি
+          setUseFinger(false); setBusy(false);
+          setErr(t('lockFingerUnavailable'));
+          return;
+        }
       }
       onDone();
     } catch (e2) { setErr(e2.message); setBusy(false); }
@@ -226,13 +231,13 @@ function LockSetupScreen({ session, onDone }) {
           onChange={(e) => setPin(e.target.value)} placeholder="••••" /></label>
         <label>{t('lockPinAgain')}<input type="password" value={pin2}
           onChange={(e) => setPin2(e.target.value)} placeholder="••••" /></label>
-        {fingerOk && (
-          <label className="checkrow" style={{ marginTop: 12 }}>
-            <input type="checkbox" checked={useFinger}
-              onChange={(e) => setUseFinger(e.target.checked)} />
-            {t('lockFingerBtn')}
-          </label>
-        )}
+        {/* ফিঙ্গারপ্রিন্ট অপশন সবসময় দেখা যাবে — সাপোর্ট না থাকলে সৎ বার্তা */}
+        <label className="checkrow" style={{ marginTop: 12 }}>
+          <input type="checkbox" checked={useFinger} disabled={fingerOk === false}
+            onChange={(e) => setUseFinger(e.target.checked)} />
+          {t('lockFingerBtn')}
+        </label>
+        {fingerOk === false && <p className="hint">{t('lockFingerUnavailable')}</p>}
         {err && <p className="err">{err}</p>}
         <button className="lockbtn" disabled={busy}>{t('lockSetBtn')}</button>
       </form>
@@ -258,6 +263,7 @@ function LockScreen({ session, onUnlock, onRecovered }) {
   };
   const finger = async () => {
     setErr('');
+    if (!hasFinger) { fail(t('lockFingerUnavailable')); return; }
     try { await lock.unlockWithFingerprint(session); onUnlock(); }
     catch { fail(t('lockFingerFail')); }
   };
@@ -281,9 +287,9 @@ function LockScreen({ session, onUnlock, onRecovered }) {
           {err && <p className="err">{err}</p>}
           <button className="lockbtn">{t('lockUnlockBtn')}</button>
         </form>
-        {hasFinger && (
-          <button className="ghost lockbtn2" onClick={finger}>{t('lockFingerUnlock')}</button>
-        )}
+        {/* পাসওয়ার্ডের পাশাপাশি ফিঙ্গারপ্রিন্ট বাটন সবসময় থাকবে */}
+        <button className="ghost lockbtn2" onClick={finger}>{t('lockFingerUnlock')}</button>
+        {!hasFinger && <p className="hint">{t('lockFingerUnavailable')}</p>}
         <p className="hint"><a href="#" onClick={(e) => { e.preventDefault(); setForgot(true); setErr(''); }}>
           {t('lockForgot')}</a></p>
       </>) : (<>
@@ -350,9 +356,8 @@ function LockSettingsDialog({ session, onClose }) {
       {hasFinger
         ? <><p className="hint">{t('lockFingerOn')}</p>
             <button className="ghost lockbtn2" onClick={toggleFinger}>{t('lockFingerOffBtn')}</button></>
-        : fingerOk
-          ? <button className="ghost lockbtn2" onClick={toggleFinger}>{t('lockFingerBtn')}</button>
-          : fingerOk === false && <p className="hint">{t('lockFingerUnavailable')}</p>}
+        : <><button className="ghost lockbtn2" onClick={toggleFinger}>{t('lockFingerBtn')}</button>
+            {fingerOk === false && <p className="hint">{t('lockFingerUnavailable')}</p>}</>}
     </Modal>
   );
 }
