@@ -443,10 +443,15 @@ button.iconbtn {
 .unreaddot { width: 10px; height: 10px; border-radius: 50%; background: #e11d48; flex-shrink: 0; margin-top: 6px; }
 .actday { margin: 14px 0 4px; color: var(--red-dark); }
 .itemrows { margin: 6px 0 12px; }
+/* দুই লাইনের আইটেম সারি: উপরে পুরো প্রস্থে নাম, নিচে পরিমাণ/একক/দাম/বাদ
+   — নাম আর কাটবে না (2026-12-22) */
 .itemrow {
-  display: grid; grid-template-columns: 1fr 56px 72px 72px 40px;
-  gap: 5px; align-items: center; margin-bottom: 8px;
+  display: grid; grid-template-columns: 1fr 92px 1fr 44px;
+  gap: 6px; align-items: center; margin-bottom: 12px;
+  padding: 10px; border: 1px solid var(--line); border-radius: 14px;
+  background: #fffafa;
 }
+.itemrow .item-name { grid-column: 1 / -1; font-weight: 600; }
 .itemrow input, .itemrow select { min-width: 0; width: 100%; padding: 11px 8px; }
 /* আইটেম ধরে অপশন বড় ও স্পষ্ট (2026-12-22) */
 .tabs.modetoggle { gap: 10px; margin: 10px 0 14px; }

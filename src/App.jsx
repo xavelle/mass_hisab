@@ -1529,7 +1529,7 @@ function SingleExpenseForm({ onDone }) {
     const clean = items.filter((it) => it.name.trim() && Number(it.price) > 0);
     if (itemMode && !clean.length) { setMsg(t('errPrefix') + t('itemNeedOne')); return; }
     try {
-      await api.submitExpense(Number(amount), cat, note,
+      await api.submitExpense(itemMode ? clean.reduce((x, it) => x + Number(it.price), 0) : Number(amount), cat, note,
         { source, expenseDate: expDate, ...(itemMode ? { items: clean } : {}) });
       setAmount(''); setNote(''); setItems([emptyItem(), emptyItem()]);
       setExpDate(new Date().toISOString().slice(0, 10));
@@ -1680,7 +1680,8 @@ function ExpenseEditDialog({ expense, onClose, onDone }) {
     if (itemMode && !clean.length) { setMsg(t('errPrefix') + t('itemNeedOne')); return; }
     setBusy(true);
     try {
-      await api.updateExpense(expense.id, { amount: Number(amount), category: cat, note, source, expenseDate: expDate, items: itemMode ? clean : null });
+      const amt = itemMode ? clean.reduce((x, it) => x + Number(it.price), 0) : Number(amount);
+      await api.updateExpense(expense.id, { amount: amt, category: cat, note, source, expenseDate: expDate, items: itemMode ? clean : null });
       onDone();
     } catch (e2) { setMsg(t('errPrefix') + e2.message); }
     setBusy(false);

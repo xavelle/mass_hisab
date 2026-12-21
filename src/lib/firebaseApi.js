@@ -867,6 +867,10 @@ export async function recordAdvance(memberId, amount, note) {
 export async function updateExpense(expenseId, { amount, category, note, source, expenseDate, items }) {
   const { db, token, me, mess } = await sessionCtx();
   requireAdmin(me);
+  // আইটেম মোডে মোট টাকাই amount — যাচাইয়ের আগেই হিসাব করতে হবে,
+  // নাহলে একক টাকার ঘর খালি থাকলে ভুল এরর আসে (2026-12-22)
+  const clean = items === undefined ? undefined : cleanItems(items);
+  if (clean) amount = itemsTotal(clean);
   if (amount == null || Number(amount) <= 0)
     throw new Error('সঠিক টাকার পরিমাণ দাও');
   if (!category || !String(category).trim())
@@ -874,8 +878,6 @@ export async function updateExpense(expenseId, { amount, category, note, source,
   const ref = doc(db, 'messes', mess.id, 'expenses', expenseId);
   const snap = await getDoc(ref);
   if (!snap.exists()) throw new Error('NOT_FOUND');
-  const clean = items === undefined ? undefined : cleanItems(items);
-  if (clean) amount = itemsTotal(clean);
   const upd = {
     amount: Number(amount),
     category: String(category).trim(),
