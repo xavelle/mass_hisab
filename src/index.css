@@ -134,6 +134,25 @@ a { color: var(--red); font-weight: 600; }
   backdrop-filter: blur(4px);
 }
 .topbar button.ghost:hover { background: rgba(255,255,255,.24); }
+.headmenu-wrap { position: relative; z-index: 2; flex-shrink: 0; }
+.headmenu-btn { font-size: 1.5rem; line-height: 1; padding: 12px 18px; border-radius: 16px; }
+.headmenu-backdrop { position: fixed; inset: 0; background: rgba(10,10,14,.45); z-index: 60; }
+.headmenu {
+  position: fixed; left: 12px; right: 12px; bottom: 12px; z-index: 61;
+  background: #fff; color: #17171c; border-radius: 24px; padding: 10px;
+  box-shadow: 0 24px 60px rgba(0,0,0,.35);
+  display: flex; flex-direction: column; gap: 4px;
+  animation: rise .25s var(--ease) both;
+}
+.headmenu-item {
+  width: 100%; text-align: left; background: transparent; color: #17171c;
+  border: none; box-shadow: none; font-size: 1.08rem; font-weight: 700;
+  padding: 16px 18px; border-radius: 16px; cursor: pointer;
+}
+.headmenu-item:hover, .headmenu-item:active { background: #fff1f2; }
+.headmenu-lang { padding: 6px 10px; }
+.headmenu-lang button { width: 100%; text-align: left; font-size: 1.08rem; font-weight: 700; padding: 10px 8px; }
+.headmenu-logout { color: var(--red-dark); }
 
 /* ---------- Cards ---------- */
 .card {
