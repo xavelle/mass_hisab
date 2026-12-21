@@ -1065,7 +1065,7 @@ export async function submitSplitExpense({ amount, category, note, splits, sourc
   return { groupId, count: splits.length };
 }
 
-export async function closePeriod() {
+export async function closePeriod(opts = {}) {
   const { db, token, me, mess } = await sessionCtx();
   requireAdmin(me);
   const snap = await getDocs(
@@ -1073,25 +1073,39 @@ export async function closePeriod() {
   );
   if (snap.empty) throw new Error('কোনো খোলা পিরিয়ড নেই');
   const docs = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
-  // সবচেয়ে পুরনো খোলা পিরিয়ড আগে বন্ধ হবে
   docs.sort((a, b) => periodStartMs(a) - periodStartMs(b));
   const cur = docs[0];
 
   const now = Timestamp.now();
-  const startMs = periodStartMs(cur);
-  // নতুন পিরিয়ড পরের দিনের শুরু থেকে (device/internet-এর আসল তারিখ অনুযায়ী)
-  const closeDate = new Date(now.toMillis());
-  const nextDay = new Date(closeDate.getFullYear(), closeDate.getMonth(), closeDate.getDate() + 1);
-  const nextDayTs = Timestamp.fromDate(nextDay);
+  // নতুন: অ্যাডমিন চাইলে শুরু–শেষ তারিখ বেছে ক্লোজ করতে পারে।
+  // তারিখ না দিলে আগের আচরণই (আজ পর্যন্ত ক্লোজ, কাল থেকে নতুন)।
+  const selStart = opts.startDate ? validDateStr(opts.startDate) : null;
+  const selEnd = opts.endDate ? validDateStr(opts.endDate) : null;
+  if ((opts.startDate && !selStart) || (opts.endDate && !selEnd)) {
+    throw new Error('তারিখ ঠিক দাও');
+  }
+  if (selStart && selEnd && selStart > selEnd) {
+    throw new Error('শুরুর তারিখ শেষের তারিখের পরে হতে পারবে না');
+  }
+  const parseLocal = (ds, endOfDay) => {
+    const [y, m, d] = ds.split('-').map(Number);
+    return endOfDay ? new Date(y, m - 1, d, 23, 59, 59) : new Date(y, m - 1, d);
+  };
+  const startMs = selStart ? parseLocal(selStart).getTime() : periodStartMs(cur);
+  const endDateObj = selEnd ? parseLocal(selEnd, true) : now.toDate();
+  const endMs = endDateObj.getTime();
+  const nextDay = new Date(endDateObj.getFullYear(), endDateObj.getMonth(), endDateObj.getDate() + 1);
+  const newRef = doc(collection(db, 'messes', mess.id, 'months'));
   const batch = writeBatch(db);
   batch.update(doc(db, 'messes', mess.id, 'months', cur.id), {
     status: 'closed',
-    endDate: now,
+    ...(selStart ? { startDate: Timestamp.fromDate(parseLocal(selStart)) } : {}),
+    endDate: Timestamp.fromDate(endDateObj),
     closedAt: now,
     tok: token,
   });
-  batch.set(doc(collection(db, 'messes', mess.id, 'months')), {
-    startDate: nextDayTs,
+  batch.set(newRef, {
+    startDate: Timestamp.fromDate(nextDay),
     endDate: null,
     note: null,
     status: 'open',
@@ -1099,8 +1113,32 @@ export async function closePeriod() {
     createdAt: now,
     tok: token,
   });
+  // শেষ তারিখের পরের রেকর্ড নতুন পিরিয়ডে যাবে — ডেটা মুছবে না।
+  if (selEnd) {
+    const [eSnap, aSnap, pSnap] = await Promise.all([
+      getDocs(query(expensesCol(db, mess.id), where('monthId', '==', cur.id))),
+      getDocs(query(advancesCol(db, mess.id), where('monthId', '==', cur.id))),
+      getDocs(query(paymentsCol(db, mess.id), where('monthId', '==', cur.id))),
+    ]);
+    const dateOf = (data, field) => {
+      if (field && validDateStr(data[field])) return data[field];
+      const c = data.createdAt && data.createdAt.toDate ? data.createdAt.toDate() : null;
+      return c ? `${c.getFullYear()}-${String(c.getMonth() + 1).padStart(2, '0')}-${String(c.getDate()).padStart(2, '0')}` : null;
+    };
+    const move = (snap2, colFn, field) => {
+      snap2.docs.forEach((d) => {
+        const ds = dateOf(d.data(), field);
+        if (ds && ds > selEnd) {
+          batch.update(doc(colFn(db, mess.id), d.id), { monthId: newRef.id, tok: token });
+        }
+      });
+    };
+    move(eSnap, expensesCol, 'expenseDate');
+    move(aSnap, advancesCol, null);
+    move(pSnap, paymentsCol, 'paymentDate');
+  }
   await batch.commit();
-  return { closedId: cur.id, startMs, endMs: now.toMillis() };
+  return { closedId: cur.id, startMs, endMs };
 }
 
 // পুরনো নামে wrapper

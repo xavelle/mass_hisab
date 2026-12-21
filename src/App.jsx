@@ -1432,11 +1432,19 @@ function MonthManager({ month, onDone, reloadKey }) {
   const [confirmCode, setConfirmCode] = useState(false);
   const [noteOpen, setNoteOpen] = useState(false);
   const [noteVal, setNoteVal] = useState(month.note || '');
-  const rangeNow = api.periodRangeLabel(api.periodStartMs(month), Date.now(), lang);
+  const [closeFrom, setCloseFrom] = useState(() => {
+    const d = new Date(api.periodStartMs(month));
+    const pp = (n) => String(n).padStart(2, '0');
+    return `${d.getFullYear()}-${pp(d.getMonth() + 1)}-${pp(d.getDate())}`;
+  });
+  const [closeTo, setCloseTo] = useState(() => localDateStr(0));
+  const rangeNow = api.periodRangeLabel(
+    new Date(closeFrom + 'T00:00:00').getTime(),
+    new Date(closeTo + 'T00:00:00').getTime(), lang);
   const close = async () => {
     setConfirmClose(false);
     try {
-      const r = await api.closePeriod();
+      const r = await api.closePeriod({ startDate: closeFrom, endDate: closeTo });
       setMsg(t('closedMsg', { range: api.periodRangeLabel(r.startMs, r.endMs, lang) }));
       onDone();
     } catch (e) { setMsg(t('errPrefix') + e.message); }
@@ -1458,6 +1466,13 @@ function MonthManager({ month, onDone, reloadKey }) {
     <div className="card">
       <h3>{api.periodDisplay(month, lang)}</h3>
       <p className="dim">{t('onlyAdminClose')}</p>
+      <div className="btnrow" style={{ alignItems: 'flex-end' }}>
+        <label style={{ flex: 1 }}>{t('closeFrom')}
+          <input type="date" value={closeFrom} onChange={(e) => setCloseFrom(e.target.value)} /></label>
+        <label style={{ flex: 1 }}>{t('closeTo')}
+          <input type="date" value={closeTo} onChange={(e) => setCloseTo(e.target.value)} /></label>
+      </div>
+      <p className="hint">{t('closeRangeHint')}</p>
       <div className="btnrow">
         <button className="danger-btn" onClick={() => setConfirmClose(true)}>{t('closePeriod')}</button>
         <button className="ghost sm" onClick={() => { setNoteVal(month.note || ''); setNoteOpen(true); }}>
