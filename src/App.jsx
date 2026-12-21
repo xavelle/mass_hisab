@@ -931,12 +931,30 @@ function useLiveRefresh(refresh) {
   useEffect(() => {
     let unsub = null;
     let timer = null;
+    let retry = null;
     let dead = false;
-    api.watchMess(() => {
+    const kick = () => {
       clearTimeout(timer);
-      timer = setTimeout(() => { if (!dead) refresh(); }, 400);
-    }).then((u) => { if (dead) u(); else unsub = u; }).catch(() => {});
-    return () => { dead = true; clearTimeout(timer); if (unsub) unsub(); };
+      timer = setTimeout(() => { if (!dead) refresh(); }, 150);
+    };
+    const start = () => {
+      api.watchMess(kick)
+        .then((u) => { if (dead) u(); else unsub = u; })
+        .catch(() => { if (!dead) retry = setTimeout(start, 5000); });
+    };
+    start();
+    // অ্যাপে ফিরে এলে / নেট ফিরলে নিজে নিজে টাটকা ডেটা
+    const onVis = () => { if (document.visibilityState === 'visible') kick(); };
+    document.addEventListener('visibilitychange', onVis);
+    window.addEventListener('focus', kick);
+    window.addEventListener('online', kick);
+    return () => {
+      dead = true; clearTimeout(timer); clearTimeout(retry);
+      document.removeEventListener('visibilitychange', onVis);
+      window.removeEventListener('focus', kick);
+      window.removeEventListener('online', kick);
+      if (unsub) unsub();
+    };
   }, []);
 }
 
@@ -1511,7 +1529,9 @@ function AdminApp({ session, onLogout }) {
   const [reload, setReload] = useState(0);
   useEffect(() => {
     setFailed(false);
-    api.dashboard().then(setData).catch(() => setFailed(true));
+    let dead = false;
+    api.dashboard().then((d) => { if (!dead) setData(d); }).catch(() => { if (!dead) setFailed(true); });
+    return () => { dead = true; };
   }, [reload]);
   const refresh = () => { setFailed(false); setReload((r) => r + 1); };
   useLiveRefresh(refresh);
@@ -1930,7 +1950,9 @@ function MemberApp({ session, onLogout }) {
   const [tab, setTab] = useState('dash');
   useEffect(() => {
     setFailed(false);
-    api.dashboard().then(setData).catch(() => setFailed(true));
+    let dead = false;
+    api.dashboard().then((d) => { if (!dead) setData(d); }).catch(() => { if (!dead) setFailed(true); });
+    return () => { dead = true; };
   }, [reload]);
   const refresh = () => { setFailed(false); setReload((r) => r + 1); };
   useLiveRefresh(refresh);

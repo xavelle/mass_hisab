@@ -1281,6 +1281,12 @@ export async function watchMess(onChange) {
       () => {},
     );
   });
+  // মেসের নাম বদলালেও সাথে সাথে আপডেট
+  let firstMess = true;
+  unsubs.push(onSnapshot(doc(db, 'messes', mess.id), () => {
+    if (firstMess) { firstMess = false; return; }
+    onChange();
+  }, () => {}));
   return () => unsubs.forEach((u) => u());
 }
 
