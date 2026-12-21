@@ -169,6 +169,8 @@ export function periodRangeLabel(startMs, endMs, lang) {
 
 // পিরিয়ডের display লেবেল (lang-aware) — raw month ডকুমেন্ট নেয়
 export function periodDisplay(m, lang) {
+  // অ্যাডমিন কাস্টম শিরোনাম দিলে অটো লেখার বদলে সেটাই দেখাবে
+  if (m.customTitle && String(m.customTitle).trim()) return String(m.customTitle).trim();
   const en = lang === 'en';
   const startMs = periodStartMs(m);
   if (m.status === 'closed') {
@@ -1182,6 +1184,28 @@ export async function setPeriodNote(monthId, note) {
   const snap = await getDoc(ref);
   if (!snap.exists()) throw new Error('NOT_FOUND');
   await updateDoc(ref, { note: (note || '').trim() || null, tok: token });
+}
+
+// চলমান (open) পিরিয়ডের raw ডকুমেন্ট — শিরোনাম এডিট ডায়ালগের জন্য
+export async function openPeriod() {
+  const { db, mess } = await sessionCtx();
+  const snap = await freshDocs(
+    query(monthsCol(db, mess.id), where('status', '==', 'open')),
+  );
+  if (snap.empty) return null;
+  const docs = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+  docs.sort((a, b) => periodStartMs(b) - periodStartMs(a));
+  return docs[0];
+}
+
+// পিরিয়ডের কাস্টম শিরোনাম (admin) — খালি দিলে null, অর্থাৎ অটো লেখায় ফিরে যাবে
+export async function setPeriodTitle(monthId, title) {
+  const { db, token, me, mess } = await sessionCtx();
+  requireAdmin(me);
+  const ref = doc(db, 'messes', mess.id, 'months', monthId);
+  const snap = await getDoc(ref);
+  if (!snap.exists()) throw new Error('NOT_FOUND');
+  await updateDoc(ref, { customTitle: (title || '').trim() || null, tok: token });
 }
 
 // ---------- dashboard & history ----------

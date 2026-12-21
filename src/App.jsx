@@ -755,7 +755,7 @@ function SignupForm({ onDone }) {
 /* ================= Shared bits ================= */
 
 function Header({ session, onLogout, onRefresh }) {
-  const { t } = useLang();
+  const { t, lang } = useLang();
   const [name, setName] = useState(session.mess.name);
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState(session.mess.name);
@@ -763,6 +763,30 @@ function Header({ session, onLogout, onRefresh }) {
   const [err, setErr] = useState('');
   const [lockDlg, setLockDlg] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
+  // শিরোনাম এডিট: চলমান পিরিয়ড + কাস্টম শিরোনামের খসড়া
+  const [titleDlg, setTitleDlg] = useState(false);
+  const [titlePeriod, setTitlePeriod] = useState(null);
+  const [titleDraft, setTitleDraft] = useState('');
+  const [titleBusy, setTitleBusy] = useState(false);
+  const [titleErr, setTitleErr] = useState('');
+  const openTitleDlg = async () => {
+    setTitleErr(''); setTitlePeriod(null); setTitleDraft(''); setTitleDlg(true);
+    try {
+      const p = await api.openPeriod();
+      setTitlePeriod(p);
+      setTitleDraft((p && p.customTitle) || '');
+    } catch (e) { setTitleErr(e.message); }
+  };
+  const saveTitle = async (value) => {
+    if (!titlePeriod) return;
+    setTitleBusy(true); setTitleErr('');
+    try {
+      await api.setPeriodTitle(titlePeriod.id, value);
+      setTitleDlg(false);
+      if (onRefresh) onRefresh();
+    } catch (e) { setTitleErr(e.message); }
+    setTitleBusy(false);
+  };
   const isAdmin = session.user.role === 'admin';
   const saveName = async () => {
     setBusy(true); setErr('');
@@ -796,6 +820,7 @@ function Header({ session, onLogout, onRefresh }) {
         <div className="headmenu" role="menu">
           <button className="headmenu-item headmenu-close" onClick={() => setMenuOpen(false)}>✕ {t('cancel')}</button>
           {isAdmin && <button className="headmenu-item" onClick={() => { setMenuOpen(false); setDraft(name); setErr(''); setEditing(true); }}>{t('editMessName')}</button>}
+          {isAdmin && <button className="headmenu-item" onClick={() => { setMenuOpen(false); openTitleDlg(); }}>{t('editPeriodTitle')}</button>}
           {onRefresh && <button className="headmenu-item" onClick={() => { setMenuOpen(false); onRefresh(); }}>{t('refreshBtn')}</button>}
           <button className="headmenu-item" onClick={() => { setMenuOpen(false); setLockDlg(true); }}>{t('lockSettings')}</button>
           <div className="headmenu-item headmenu-lang" onClick={() => setMenuOpen(false)}><LangToggle /></div>
@@ -813,6 +838,22 @@ function Header({ session, onLogout, onRefresh }) {
           <div className="actions">
             <button className="ghost" onClick={() => setEditing(false)}>{t('cancel')}</button>
             <button disabled={busy || draft.trim().length < 2} onClick={saveName}>{busy ? t('saving') : t('save')}</button>
+          </div>
+        </Modal>
+      )}
+      {titleDlg && (
+        <Modal onClose={() => setTitleDlg(false)}>
+          <h3>{t('editPeriodTitleTitle')}</h3>
+          <label>{t('periodTitleLabel')}<input value={titleDraft} onChange={(e) => setTitleDraft(e.target.value)}
+            placeholder={titlePeriod ? api.periodDisplay({ ...titlePeriod, customTitle: null }, lang) : ''} autoFocus /></label>
+          <p className="hint">{t('periodTitleHint')}</p>
+          {titleErr && <p className="err">{titleErr}</p>}
+          <div className="actions">
+            <button className="ghost" onClick={() => setTitleDlg(false)}>{t('cancel')}</button>
+            {titlePeriod && titlePeriod.customTitle && (
+              <button className="ghost" disabled={titleBusy} onClick={() => saveTitle('')}>{t('periodTitleRevert')}</button>
+            )}
+            <button disabled={titleBusy || !titlePeriod} onClick={() => saveTitle(titleDraft)}>{titleBusy ? t('saving') : t('save')}</button>
           </div>
         </Modal>
       )}
