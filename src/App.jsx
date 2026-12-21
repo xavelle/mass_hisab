@@ -779,6 +779,7 @@ function Header({ session, onLogout, onRefresh }) {
     setBusy(false);
   };
   return (
+    <>
     <header className="topbar">
       <div>
         <div className="mtitle">{name}</div>
@@ -787,19 +788,21 @@ function Header({ session, onLogout, onRefresh }) {
       <div className="headmenu-wrap">
         <button className="ghost headmenu-btn" aria-label="Menu" aria-expanded={menuOpen}
           onClick={() => setMenuOpen((v) => !v)}>☰</button>
-        {menuOpen && (
-          <>
-            <div className="headmenu-backdrop" onClick={() => setMenuOpen(false)} />
-            <div className="headmenu">
-              {isAdmin && <button className="headmenu-item" onClick={() => { setMenuOpen(false); setDraft(name); setErr(''); setEditing(true); }}>{t('editMessName')}</button>}
-              {onRefresh && <button className="headmenu-item" onClick={() => { setMenuOpen(false); onRefresh(); }}>{t('refreshBtn')}</button>}
-              <button className="headmenu-item" onClick={() => { setMenuOpen(false); setLockDlg(true); }}>{t('lockSettings')}</button>
-              <div className="headmenu-item headmenu-lang" onClick={() => setMenuOpen(false)}><LangToggle /></div>
-              <button className="headmenu-item headmenu-logout" onClick={() => { setMenuOpen(false); onLogout(); }}>{t('logout')}</button>
-            </div>
-          </>
-        )}
       </div>
+    </header>
+    {menuOpen && (
+      <>
+        <div className="headmenu-backdrop" onClick={() => setMenuOpen(false)} />
+        <div className="headmenu" role="menu">
+          <button className="headmenu-item headmenu-close" onClick={() => setMenuOpen(false)}>✕ {t('cancel')}</button>
+          {isAdmin && <button className="headmenu-item" onClick={() => { setMenuOpen(false); setDraft(name); setErr(''); setEditing(true); }}>{t('editMessName')}</button>}
+          {onRefresh && <button className="headmenu-item" onClick={() => { setMenuOpen(false); onRefresh(); }}>{t('refreshBtn')}</button>}
+          <button className="headmenu-item" onClick={() => { setMenuOpen(false); setLockDlg(true); }}>{t('lockSettings')}</button>
+          <div className="headmenu-item headmenu-lang" onClick={() => setMenuOpen(false)}><LangToggle /></div>
+          <button className="headmenu-item headmenu-logout" onClick={() => { setMenuOpen(false); onLogout(); }}>{t('logout')}</button>
+        </div>
+      </>
+    )}
       {lockDlg && <LockSettingsDialog session={session} onClose={() => setLockDlg(false)} />}
       {editing && (
         <Modal onClose={() => setEditing(false)}>
@@ -813,7 +816,7 @@ function Header({ session, onLogout, onRefresh }) {
           </div>
         </Modal>
       )}
-    </header>
+    </>
   );
 }
 
