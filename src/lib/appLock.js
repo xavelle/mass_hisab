@@ -69,7 +69,45 @@ const fromB64url = (s) => {
   return Uint8Array.from(b, (c) => c.charCodeAt(0));
 };
 
+/* নেটিভ অ্যাপে (Capacitor) আসল ফিঙ্গারপ্রিন্ট প্লাগইন — WebView-তে
+   WebAuthn অনেক ফোনে চলে না, নেটিভ প্লাগইন সরাসরি ফোনের
+   ফিঙ্গারপ্রিন্ট সেন্সর ব্যবহার করে। ওয়েবসাইটে প্লাগইন নেই,
+   তখন আগের WebAuthn পথই চলবে। */
+async function nativeBiometric() {
+  try {
+    const { Capacitor } = await import('@capacitor/core');
+    if (!Capacitor.isNativePlatform()) return null;
+    const { NativeBiometric } = await import(
+      '@capgo/capacitor-native-biometric'
+    );
+    return NativeBiometric;
+  } catch {
+    return null;
+  }
+}
+
+async function nativeVerify() {
+  const nb = await nativeBiometric();
+  if (!nb) throw new Error('no-native-biometric');
+  const avail = await nb.isAvailable({ useFallback: false });
+  if (!avail.isAvailable) throw new Error('biometric-unavailable');
+  await nb.verifyIdentity({
+    reason: 'MassBook আনলক করতে ফিঙ্গারপ্রিন্ট দাও',
+    title: 'MassBook লক',
+    subtitle: 'ফিঙ্গারপ্রিন্ট দিয়ে আনলক করো',
+    negativeButtonText: 'পাসওয়ার্ড দেব',
+  });
+  return true;
+}
+
 export async function fingerprintAvailable() {
+  try {
+    const nb = await nativeBiometric();
+    if (nb) {
+      const avail = await nb.isAvailable({ useFallback: false });
+      if (avail.isAvailable) return true;
+    }
+  } catch { /* ওয়েব পথে যাও */ }
   try {
     if (!window.PublicKeyCredential || !navigator.credentials) return false;
     if (!PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable)
@@ -80,8 +118,16 @@ export async function fingerprintAvailable() {
   }
 }
 
-// ফিঙ্গারপ্রিন্ট চালু করা — সফল হলে credential id সেভ হয়
+// ফিঙ্গারপ্রিন্ট চালু করা — নেটিভ অ্যাপে আসল সেন্সর যাচাই করে
+// nativeFinger ফ্ল্যাগ সেভ হয়; ওয়েবে WebAuthn credential id সেভ হয়
 export async function enrollFingerprint(session) {
+  const nb = await nativeBiometric();
+  if (nb) {
+    await nativeVerify();
+    const lock = getLock(session) || {};
+    saveLock(session, { ...lock, nativeFinger: true });
+    return;
+  }
   const challenge = crypto.getRandomValues(new Uint8Array(32));
   const userId = new TextEncoder().encode(
     `${session.mess.id}:${session.user.id}`,
@@ -116,19 +162,23 @@ export async function enrollFingerprint(session) {
 export function removeFingerprint(session) {
   const lock = getLock(session);
   if (!lock) return;
-  const { credId, ...rest } = lock;
+  const { credId, nativeFinger, ...rest } = lock;
   saveLock(session, rest);
 }
 
 export function hasFingerprint(session) {
   const lock = getLock(session);
-  return !!(lock && lock.credId);
+  return !!(lock && (lock.credId || lock.nativeFinger));
 }
 
 // ফিঙ্গারপ্রিন্ট দিয়ে আনলক — ডিভাইস যাচাই সফল হলেই true
 // (লোকাল লক, তাই সার্ভার-যাচাই নেই; PIN সবসময় বিকল্প হিসেবে থাকে)
 export async function unlockWithFingerprint(session) {
   const lock = getLock(session);
+  if (lock && lock.nativeFinger) return nativeVerify();
+  // নেটিভ অ্যাপে পুরনো WebAuthn সেটআপ থাকলেও আসল সেন্সরেই চেষ্টা করো
+  const nb = await nativeBiometric();
+  if (nb) return nativeVerify();
   if (!lock || !lock.credId) throw new Error('no-credential');
   const assertion = await navigator.credentials.get({
     publicKey: {
