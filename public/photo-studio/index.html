@@ -121,6 +121,9 @@ const Store={
 let S=JSON.parse(localStorage.getItem('studio_session')||'null'); // {username}
 let tab='events', curEvent=null, curPhotos=[], guestPhotos=[], guestFilter=null;
 const guestCode=new URLSearchParams(location.search).get('event');
+const uploadCode=new URLSearchParams(location.search).get('upload');
+const PRESETS={none:{label:'এডিট ছাড়া',filter:'none'},natural:{label:'Natural',filter:'contrast(1.05) saturate(1.08)'},bright:{label:'Bright',filter:'brightness(1.12) contrast(1.04) saturate(1.05)'},warm:{label:'Warm',filter:'sepia(.22) saturate(1.15) brightness(1.04)'},vivid:{label:'Vivid',filter:'saturate(1.35) contrast(1.1)'},bw:{label:'Black & White',filter:'grayscale(1) contrast(1.08)'}};
+let curPreset=localStorage.getItem('studio_preset')||'natural';
 
 /* ===== ছবি প্রসেসিং: resize + watermark + blur চেক ===== */
 function loadImg(file){return new Promise((res,rej)=>{const u=URL.createObjectURL(file);const i=new Image();
@@ -139,21 +142,21 @@ function blurScore(img){ // Laplacian variance — কম মানে ঝাপ
  let mean=0,n=0;const lap=[];
  for(let y=1;y<h-1;y++)for(let xx=1;xx<w-1;xx++){const v=g[(y-1)*w+xx]+g[(y+1)*w+xx]+g[y*w+xx-1]+g[y*w+xx+1]-4*g[y*w+xx];lap.push(v);mean+=v;n++}
  mean/=n;let v=0;for(const l of lap)v+=(l-mean)*(l-mean);return Math.round(v/n)}
-function render(img,maxDim,quality,wmText){
+function render(img,maxDim,quality,wmText,preset){
  const sc=Math.min(1,maxDim/Math.max(img.width,img.height));
  const w=Math.round(img.width*sc),h=Math.round(img.height*sc);
  const c=document.createElement('canvas');c.width=w;c.height=h;const x=c.getContext('2d');
- x.drawImage(img,0,0,w,h);if(wmText)drawWatermark(x,w,h,wmText);
+ x.filter=(PRESETS[preset]||PRESETS.none).filter;x.drawImage(img,0,0,w,h);x.filter='none';if(wmText)drawWatermark(x,w,h,wmText);
  return c.toDataURL('image/jpeg',quality)}
-async function processPhoto(file,wmText){
+async function processPhoto(file,wmText,preset){
  const img=await loadImg(file);
  const blur=blurScore(img);
- let full=render(img,1280,.72,wmText);
- for(const q of[.62,.52,.42]){if(full.length<680000)break;full=render(img,1152,q,wmText)}
- const thumb=render(img,420,.62,null);
+ let full=render(img,1280,.72,wmText,preset);
+ for(const q of[.62,.52,.42]){if(full.length<680000)break;full=render(img,1152,q,wmText,preset)}
+ const thumb=render(img,420,.62,null,preset);
  const tgBlob=await new Promise(r=>{const sc=Math.min(1,1920/Math.max(img.width,img.height));
   const c=document.createElement('canvas');c.width=Math.round(img.width*sc);c.height=Math.round(img.height*sc);
-  const x=c.getContext('2d');x.drawImage(img,0,0,c.width,c.height);drawWatermark(x,c.width,c.height,wmText);
+  const x=c.getContext('2d');x.filter=(PRESETS[preset]||PRESETS.none).filter;x.drawImage(img,0,0,c.width,c.height);x.filter='none';drawWatermark(x,c.width,c.height,wmText);
   c.toBlob(r,'image/jpeg',.85)});
  return{full,thumb,blur,blurry:blur<60,tgBlob,w:img.width,h:img.height}}
 
@@ -174,14 +177,14 @@ function loadFace(){if(faceReady)return faceReady;
    sc.src='https://cdn.jsdelivr.net/npm/@vladmandic/face-api@1.7.15/dist/face-api.js';
    sc.onload=res;sc.onerror=()=>rej(new Error('face lib load fail'));document.head.appendChild(sc)});
   const M='https://cdn.jsdelivr.net/npm/@vladmandic/face-api@1.7.15/model';
-  await faceapi.nets.tinyFaceDetector.loadFromUri(M);
-  await faceapi.nets.faceLandmark68TinyNet.loadFromUri(M);
+  await faceapi.nets.ssdMobilenetv1.loadFromUri(M);
+  await faceapi.nets.faceLandmark68Net.loadFromUri(M);
   await faceapi.nets.faceRecognitionNet.loadFromUri(M);
   return true})();return faceReady}
 async function descriptorsOf(imgEl){
  await loadFace();
- const dets=await faceapi.detectAllFaces(imgEl,new faceapi.TinyFaceDetectorOptions({inputSize:416,scoreThreshold:.45}))
-  .withFaceLandmarks(true).withFaceDescriptors();
+ const dets=await faceapi.detectAllFaces(imgEl,new faceapi.SsdMobilenetv1Options({minConfidence:.5}))
+  .withFaceLandmarks().withFaceDescriptors();
  return dets.map(d=>Array.from(d.descriptor).map(v=>Math.round(v*1000)/1000))}
 function dist(a,b){let s=0;for(let i=0;i<a.length;i++){const d=a[i]-b[i];s+=d*d}return Math.sqrt(s)}
 
@@ -260,6 +263,9 @@ function renderEvent(){const e=curEvent,s=settings();
  <div class="card"><h2>📤 ছবি আপলোড</h2>
   <p class="small">একসাথে অনেক ছবি সিলেক্ট করা যাবে। অটো লোগো (${esc(s.logoText||s.studioName||'Sayed Studio')}) বসবে, ঝাপসা ছবি চিহ্নিত হবে${s.tgToken&&s.tgChat?', Telegram-এও আর্কাইভ যাবে':''}।</p>
   <div class="switch"><span>🤳 মুখ চেনা (সেলফি সার্চের জন্য)</span><input type="checkbox" id="faceOn" checked></div>
+  <label class="small">🎨 এডিট প্রিসেট (সব ছবিতে লাগবে)</label>
+  <select id="preset" onchange="curPreset=this.value;localStorage.setItem('studio_preset',this.value)">${Object.entries(PRESETS).map(([k,v])=>`<option value="${k}" ${k===curPreset?'selected':''}>${v.label}</option>`).join('')}</select>
+  <button class="ghost" onclick="copyUploadLink()">👥 দ্বিতীয় ফটোগ্রাফারের আপলোড লিংক কপি</button>
   <input type="file" id="files" accept="image/*" multiple>
   <div class="bar hidden" id="upbar"><i></i></div><div class="small" id="upmsg"></div>
   <button id="upbtn" onclick="uploadPhotos()">আপলোড শুরু করো</button>
@@ -273,6 +279,7 @@ function renderEvent(){const e=curEvent,s=settings();
  </div>
  <div class="card"><button class="danger" onclick="delEvent()">🗑 এই ইভেন্ট মুছে ফেলো</button></div>`;
  new QRCode($('#qrbox'),{text:guestLink(e.code),width:210,height:210,correctLevel:QRCode.CorrectLevel.M})}
+function copyUploadLink(){navigator.clipboard?.writeText(location.origin+location.pathname+'?upload='+curEvent.code);toast('আপলোড লিংক কপি হয়েছে 👥')}
 function copyLink(){navigator.clipboard?.writeText(guestLink(curEvent.code));toast('লিংক কপি হয়েছে 🔗')}
 async function delEvent(){if(!confirm('ইভেন্ট আর সব ছবি মুছে যাবে। নিশ্চিত?'))return;
  await Store.deleteEvent(curEvent.code);toast('মুছে ফেলা হয়েছে');renderHome()}
@@ -306,12 +313,12 @@ async function uploadPhotos(){
  const files=[...$('#files').files];if(!files.length)return toast('আগে ছবি সিলেক্ট করো');
  const s=settings(),wm=s.logoText||s.studioName||'Sayed Studio',faceOn=$('#faceOn').checked;
  const btn=$('#upbtn'),bar=$('#upbar'),msg=$('#upmsg');
- btn.disabled=true;bar.classList.remove('hidden');let ok=0,blurN=0,tgN=0;
+ btn.disabled=true;bar.classList.remove('hidden');let ok=0,blurN=0,tgN=0,dupN=0;const seen=new Set(curPhotos.map(p=>p.name));
  for(let i=0;i<files.length;i++){
   msg.textContent=`প্রসেস হচ্ছে ${i+1}/${files.length} — ${files[i].name}`;
   bar.firstElementChild.style.width=Math.round(i/files.length*100)+'%';
-  try{
-   const p=await processPhoto(files[i],wm);
+  try{if(seen.has(files[i].name)){dupN++;continue}seen.add(files[i].name);
+   const p=await processPhoto(files[i],wm,curPreset);
    let faces=[];
    if(faceOn){try{const im=new Image();im.src=p.full;await im.decode();faces=await descriptorsOf(im)}
     catch(e){console.warn('face skip',e)}}
@@ -326,8 +333,8 @@ async function uploadPhotos(){
  bar.firstElementChild.style.width='100%';
  await Store.updateEvent(curEvent.code,{photoCount:curPhotos.length});
  curEvent.photoCount=curPhotos.length;
- msg.textContent=`✅ ${ok}টা আপলোড হয়েছে${blurN?` · ⚠ ${blurN}টা ঝাপসা`:''}${tgN?` · ✈ Telegram-এ ${tgN}টা`:''}`;
- btn.disabled=false;setTimeout(renderEvent,900)}
+ msg.textContent=`✅ ${ok}টা আপলোড হয়েছে${blurN?` · ⚠ ${blurN}টা ঝাপসা`:''}${tgN?` · ✈ Telegram-এ ${tgN}টা`:''}${dupN?` · ♻ ${dupN}টা ডুপ্লিকেট বাদ`:''}`;
+ btn.disabled=false;if(!uploadCode)setTimeout(renderEvent,900)}
 
 /* ===== Viewer / download ===== */
 function viewPhoto(p){$('#viewer').innerHTML=`
@@ -456,7 +463,20 @@ async function faceSearch(){
  }catch(e){console.warn(e);msg.textContent='মুখ খোঁজা এখন চলছে না — নিচে সব ছবি থেকে নিজেরটা বেছে নাও';btn.disabled=false}}
 
 /* ===== Start ===== */
-if(guestCode)renderGuest(guestCode.toUpperCase());
+async function renderUploader(code){$('#tabs').classList.add('hidden');
+ const e=await Store.getEvent(code);
+ if(!e){$('#app').innerHTML='<div class="card center"><h2>ইভেন্ট পাওয়া যাচ্ছে না</h2></div>';return}
+ curEvent=e;curPhotos=await Store.listPhotos(code);
+ $('#app').innerHTML=`<div class="card"><h2>📤 ${esc(e.name)} — ছবি আপলোড</h2>
+ <p class="small">দ্বিতীয় ফটোগ্রাফার আপলোড পেজ। ছবি দিলে সরাসরি গেস্ট গ্যালারিতে যাবে।</p>
+ <div class="switch"><span>🤳 মুখ চেনা</span><input type="checkbox" id="faceOn" checked></div>
+ <label class="small">🎨 এডিট প্রিসেট</label>
+ <select id="preset" onchange="curPreset=this.value;localStorage.setItem('studio_preset',this.value)">${Object.entries(PRESETS).map(([k,v])=>`<option value="${k}" ${k===curPreset?'selected':''}>${v.label}</option>`).join('')}</select>
+ <input type="file" id="files" accept="image/*" multiple>
+ <div class="bar hidden" id="upbar"><i></i></div><div class="small" id="upmsg"></div>
+ <button id="upbtn" onclick="uploadPhotos()">আপলোড শুরু করো</button></div>`}
+if(uploadCode)renderUploader(uploadCode.toUpperCase());
+else if(guestCode)renderGuest(guestCode.toUpperCase());
 else if(S)renderHome();
 else renderAuth();
 </script>
