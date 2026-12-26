@@ -446,7 +446,9 @@ function renderSettings(){renderTabs();const s=settings();
  <div class="card"><p class="small">লগইন: <b>${esc(S.username)}</b>${LOCAL?' · ⚠ লোকাল মোড (এই ফোনেই ডাটা)':' · ✅ অনলাইন মোড'}</p></div>`}
 function saveStudio(){saveSettings({studioName:$('#stName').value.trim()||'Sayed Studio',
  logoText:$('#stLogo').value.trim(),logoOn:$('#logoOn').checked,centreWm:$('#centreWm').checked,
- proxyUrl:$('#proxyUrl').value.trim(),theme:$('#themeSel').value});applyTheme($('#themeSel').value);toast('সেভ হয়েছে ✅')}
+ proxyUrl:$('#proxyUrl').value.trim(),theme:$('#themeSel').value});applyTheme($('#themeSel').value);
+ Store.listEvents(S.username).then(evs=>evs.forEach(e=>Store.updateEvent(e.code,{theme:$('#themeSel').value}))).catch(()=>{});
+ toast('সেভ হয়েছে ✅ সব ইভেন্টে থিম বদলে যাবে')}
 function copyStudioLink(){navigator.clipboard?.writeText(location.origin+location.pathname+'?studio='+encodeURIComponent(S.username));
  toast('স্টুডিও পেজের লিংক কপি হয়েছে 🌐')}
 function saveTg(){saveSettings({tgToken:$('#tgToken').value.trim(),tgChat:$('#tgChat').value.trim()});
@@ -540,8 +542,23 @@ function toggleSel(id,ev){ev.stopPropagation();
  selSet.has(id)?selSet.delete(id):selSet.add(id);renderGuestGallery()}
 async function downloadSelected(){const list=(guestFilter||guestPhotos).filter(p=>selSet.has(p.id));
  if(!list.length)return toast('আগে ছবি সিলেক্ট করো');
- toast(list.length+'টা ডাউনলোড শুরু হচ্ছে…');
- for(const p of list){downloadOne(p);await new Promise(r=>setTimeout(r,900))}}
+ toast(list.length+'টা ছবি এক ফাইলে (ZIP) তৈরি হচ্ছে…');
+ try{
+  if(!window.JSZip)await new Promise((res,rej)=>{const sc=document.createElement('script');
+   sc.src='https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js';sc.onload=res;sc.onerror=rej;document.head.appendChild(sc)});
+  const zip=new JSZip();let n=0;
+  for(const p of list){countDownload(p);
+   const url=proxyFor(p);
+   let blob;
+   if(url){const r=await fetch(url);blob=await r.blob()}
+   else blob=await (await fetch(p.full)).blob();
+   zip.file('photo-'+(++n)+(p.type==='video'?'.mp4':'.jpg'),blob)}
+  const out=await zip.generateAsync({type:'blob'});
+  const a=document.createElement('a');a.href=URL.createObjectURL(out);
+  a.download=(curEvent.name||'photos')+'.zip';a.click();
+  toast('✅ ZIP ডাউনলোড শুরু হয়েছে');
+ }catch(e){toast('ZIP ব্যর্থ, একটা করে নামাচ্ছি');
+  for(const p of list){downloadOne(p);await new Promise(r=>setTimeout(r,900))}}}
 let slideTimer=null;
 function startSlideshow(){const list=(guestFilter||guestPhotos).filter(p=>p.type!=='video');
  if(!list.length)return toast('ছবি নেই');viewPhoto(list[0],list);
