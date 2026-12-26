@@ -402,7 +402,20 @@ async function checkPin(){const pin=$('#pin').value.trim();
  if(await hash(pin)===curEvent.pinHash){sessionStorage.setItem('pin_'+curEvent.code,'ok');loadGuestPhotos()}
  else toast('PIN ভুল')}
 async function loadGuestPhotos(){
- guestPhotos=await Store.listPhotos(curEvent.code);guestFilter=null;renderGuestGallery()}
+ guestPhotos=await Store.listPhotos(curEvent.code);guestFilter=null;renderSelfieGate()}
+function renderSelfieGate(){
+ $('#app').innerHTML=`
+ <div class="card center"><h2>${esc(curEvent.name)}</h2>
+  <div class="small">${esc(curEvent.date||'')} · মোট ${guestPhotos.length}টা ছবি</div>
+  <div style="font-size:64px;margin:14px 0">🤳</div>
+  <h2>তোমার ছবি খুঁজতে সেলফি দাও</h2>
+  <p class="small">একটা সেলফি দিলে AI মুখ মিলিয়ে শুধু তোমার ছবিগুলোই দেখাবে। সেলফি কোথাও আপলোড হয় না, তোমার ফোনেই মেলানো হয়।</p>
+  <input type="file" id="selfie" accept="image/*" capture="user">
+  <button id="facebtn" onclick="faceSearch()">আমার ছবি খুঁজো</button>
+  <div class="small" id="facemsg"></div>
+  <button class="ghost" onclick="renderGuestGallery()">সেলফি ছাড়া সব ছবি দেখো</button>
+ </div>
+ <p class="small center">✦ ${esc(curEvent.studioName||'Sayed Studio')} ✦</p>`}
 function renderGuestGallery(){
  const list=guestFilter||guestPhotos;
  $('#app').innerHTML=`
