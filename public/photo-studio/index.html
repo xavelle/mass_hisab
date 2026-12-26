@@ -386,7 +386,7 @@ function viewPhoto(p,list){viewList=list||[p];viewIdx=Math.max(0,viewList.findIn
 function showViewer(){const p=viewList[viewIdx];if(!p)return;window._viewing=p;
  $('#viewer').innerHTML=`
  <div class="viewer" id="vbox" onclick="if(event.target===this)closeViewer()">
-  ${p.type==='video'?'<div class="center"><div style="font-size:70px">▶</div><p class="small">ভিডিও — অরিজিনাল ডাউনলোড করে দেখো</p></div>':`<img src="${p.full}">`}
+  ${p.type==='video'?(proxyFor(p)?`<video controls autoplay playsinline style="max-width:100%;max-height:74vh;border-radius:14px" src="${proxyFor(p)}&inline=1"></video>`:'<div class="center"><div style="font-size:70px">▶</div><p class="small">ভিডিও — অরিজিনাল ডাউনলোড করে দেখো</p></div>'):`<img src="${p.full}">`}
   <button class="nav" style="left:10px" onclick="stepViewer(-1)">‹</button>
   <button class="nav" style="right:10px" onclick="stepViewer(1)">›</button>
   <div class="small">${viewIdx+1} / ${viewList.length} · সোয়াইপ করেও দেখা যাবে</div>
@@ -401,7 +401,7 @@ function showViewer(){const p=viewList[viewIdx];if(!p)return;window._viewing=p;
   if(Math.abs(dx)>45)stepViewer(dx<0?1:-1);sx=null}}
 function stepViewer(d){viewIdx=(viewIdx+d+viewList.length)%viewList.length;showViewer()}
 function closeViewer(){$('#viewer').innerHTML='';stopSlideshow()}
-function proxyFor(p){const u=(curEvent&&curEvent.proxyUrl)||settings().proxyUrl||'';
+function proxyFor(p){const u=(curEvent&&curEvent.proxyUrl)||settings().proxyUrl||'https://sayed-studio-download.sk532844.workers.dev';
  return (u&&p.tgFileId)?u+(u.includes('?')?'&':'?')+'file_id='+encodeURIComponent(p.tgFileId):''}
 function countDownload(p){try{const k='studio_dl_'+(curEvent?curEvent.code:'');
  const d=JSON.parse(localStorage.getItem(k)||'{}');d[p.id]=(d[p.id]||0)+1;localStorage.setItem(k,JSON.stringify(d))}catch(e){}
