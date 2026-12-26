@@ -312,10 +312,14 @@ function renderEvent(){const e=curEvent,s=settings();
    <button class="del" onclick="delPhoto('${p.id}')">✕</button></div>`).join('')+'</div>'
   :'<p class="small">এখনো ছবি নেই। উপরে আপলোড দাও।</p>'}
  </div>
- <div class="card"><button class="danger" onclick="delEvent()">🗑 এই ইভেন্ট মুছে ফেলো</button></div>`;
+ <div class="card"><button onclick="finishEvent()">✅ ইভেন্ট শেষ — Drive থেকে Telegram-এ সরাও</button><button class="danger" onclick="delEvent()">🗑 এই ইভেন্ট মুছে ফেলো</button></div>`;
  new QRCode($('#qrbox'),{text:guestLink(e.code),width:210,height:210,correctLevel:QRCode.CorrectLevel.M})}
 function copyUploadLink(){navigator.clipboard?.writeText(location.origin+location.pathname+'?upload='+curEvent.code);toast('আপলোড লিংক কপি হয়েছে 👥')}
 function copyLink(){navigator.clipboard?.writeText(guestLink(curEvent.code));toast('লিংক কপি হয়েছে 🔗')}
+async function finishEvent(){if(!confirm('ইভেন্ট শেষ? ছবি Telegram-এ রেখে Drive থেকে মুছে যাবে।'))return;
+ let n=0;for(const p of curPhotos){if(p.driveId&&driveToken){
+  try{await fetch('https://www.googleapis.com/drive/v3/files/'+p.driveId,{method:'DELETE',headers:{Authorization:'Bearer '+driveToken}});n++}catch(e){}}}
+ toast('✅ Drive থেকে '+n+'টা মুছেছে, Telegram-এ আছে')}
 async function delEvent(){if(!confirm('ইভেন্ট আর সব ছবি মুছে যাবে, Telegram থেকেও। নিশ্চিত?'))return;
  for(const p of curPhotos)await telegramDelete(p.tgMsgId);
  await Store.deleteEvent(curEvent.code);toast('মুছে ফেলা হয়েছে');renderHome()}
