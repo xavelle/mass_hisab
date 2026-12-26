@@ -199,7 +199,7 @@ async function telegramUpload(blob,caption,filename){
  fd.append('document',blob,filename||('photo-'+Date.now()+'.jpg'));
  const r=await fetch('https://api.telegram.org/bot'+s.tgToken+'/sendDocument',{method:'POST',body:fd});
  const j=await r.json();if(!j.ok)throw new Error(j.description||'Telegram error');
- return j.result.document.file_id}
+ return {fileId:j.result.document.file_id,msgId:j.result.message_id}}
 
 /* ===== Face recognition (face-api.js, CDN থেকে লেজি লোড) ===== */
 let faceReady=null;
@@ -316,9 +316,14 @@ function renderEvent(){const e=curEvent,s=settings();
  new QRCode($('#qrbox'),{text:guestLink(e.code),width:210,height:210,correctLevel:QRCode.CorrectLevel.M})}
 function copyUploadLink(){navigator.clipboard?.writeText(location.origin+location.pathname+'?upload='+curEvent.code);toast('আপলোড লিংক কপি হয়েছে 👥')}
 function copyLink(){navigator.clipboard?.writeText(guestLink(curEvent.code));toast('লিংক কপি হয়েছে 🔗')}
-async function delEvent(){if(!confirm('ইভেন্ট আর সব ছবি মুছে যাবে। নিশ্চিত?'))return;
+async function delEvent(){if(!confirm('ইভেন্ট আর সব ছবি মুছে যাবে, Telegram থেকেও। নিশ্চিত?'))return;
+ for(const p of curPhotos)await telegramDelete(p.tgMsgId);
  await Store.deleteEvent(curEvent.code);toast('মুছে ফেলা হয়েছে');renderHome()}
-async function delPhoto(id){if(!confirm('এই ছবিটা মুছবে?'))return;
+async function telegramDelete(msgId){const s=settings();if(!s.tgToken||!s.tgChat||!msgId)return;
+ try{await fetch('https://api.telegram.org/bot'+s.tgToken+'/deleteMessage',{method:'POST',
+  headers:{'Content-Type':'application/json'},body:JSON.stringify({chat_id:s.tgChat,message_id:msgId})})}catch(e){}}
+async function delPhoto(id){if(!confirm('এই ছবিটা মুছবে? Telegram থেকেও মুছে যাবে।'))return;
+ const ph=curPhotos.find(p=>p.id===id);if(ph)await telegramDelete(ph.tgMsgId);
  await Store.deletePhoto(curEvent.code,id);
  curPhotos=curPhotos.filter(p=>p.id!==id);
  await Store.updateEvent(curEvent.code,{photoCount:curPhotos.length});renderEvent()}
@@ -354,18 +359,18 @@ async function uploadPhotos(){
   bar.firstElementChild.style.width=Math.round(i/files.length*100)+'%';
   try{if(seen.has(files[i].name)){dupN++;continue}seen.add(files[i].name);
    if(files[i].type.startsWith('video/')){
-    const thumb=await videoThumb(files[i]);let tgFileId='';
-    try{const id=await telegramUpload(files[i],curEvent.name+' · '+curEvent.code,files[i].name);
-     if(id){tgFileId=id;tgN++}}catch(e){toast('Telegram ভিডিও ব্যর্থ: '+e.message)}
-    const ph={id:rid(),type:'video',full:thumb,thumb,blur:0,blurry:false,faces:'[]',tgFileId,ts:Date.now()+i,name:files[i].name};
+    const thumb=await videoThumb(files[i]);let tgFileId='',tgMsgId=0;
+    try{const r=await telegramUpload(files[i],curEvent.name+' · '+curEvent.code,files[i].name);
+     if(r){tgFileId=r.fileId;tgMsgId=r.msgId;tgN++}}catch(e){toast('Telegram ভিডিও ব্যর্থ: '+e.message)}
+    const ph={id:rid(),type:'video',full:thumb,thumb,blur:0,blurry:false,faces:'[]',tgFileId,tgMsgId,ts:Date.now()+i,name:files[i].name};
     ph.id=await Store.addPhoto(curEvent.code,ph)||ph.id;curPhotos.unshift(ph);ok++;continue}
    const p=await processPhoto(files[i],wm,curPreset);
    msg.textContent=`আপলোড হচ্ছে ${i+1}/${files.length} — ${files[i].name}`;
    const faceP=faceOn?(async()=>{try{const im=new Image();im.src=p.thumb;await im.decode();return await descriptorsOf(im)}catch(e){console.warn('face skip',e);return[]}})():Promise.resolve([]);
-   const tgP=(async()=>{try{const id=await telegramUpload(p.tgBlob,curEvent.name+' · '+curEvent.code);if(id)tgN++;return id||''}catch(e){console.warn('telegram',e);toast('Telegram ব্যর্থ: '+e.message);return''}})();
-   const [faces,tgFileId]=await Promise.all([faceP,tgP]);
+   const tgP=(async()=>{try{const r=await telegramUpload(p.tgBlob,curEvent.name+' · '+curEvent.code);if(r)tgN++;return r||{fileId:'',msgId:0}}catch(e){console.warn('telegram',e);toast('Telegram ব্যর্থ: '+e.message);return{fileId:'',msgId:0}}})();
+   const [faces,tgR]=await Promise.all([faceP,tgP]);const tgFileId=tgR.fileId,tgMsgId=tgR.msgId;
    const ph={id:rid(),type:'photo',full:p.full,thumb:p.thumb,blur:p.blur,blurry:p.blurry,
-    faces:JSON.stringify(faces),tgFileId,ts:Date.now()+i,name:files[i].name};
+    faces:JSON.stringify(faces),tgFileId,tgMsgId,ts:Date.now()+i,name:files[i].name};
    ph.id=await Store.addPhoto(curEvent.code,ph)||ph.id;
    curPhotos.unshift(ph);ok++;if(p.blurry)blurN++;
   }catch(e){console.warn(e);toast('ছবি ব্যর্থ: '+files[i].name+' — '+e.message,5200)}}
