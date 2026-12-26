@@ -353,6 +353,7 @@ function renderSettings(){renderTabs();const s=settings();
   <label class="small">Bot Token</label><input id="tgToken" value="${esc(s.tgToken||'')}" placeholder="123456:ABC-DEF...">
   <label class="small">Chat / Channel ID</label><input id="tgChat" value="${esc(s.tgChat||'')}" placeholder="-1001234567890">
   <button onclick="saveTg()">Telegram সেভ করো</button>
+  <button class="ghost" onclick="findChatId()">🔍 চ্যানেল ID নিজে বের করো</button>
   <button class="ghost" onclick="testTg()">টেস্ট মেসেজ পাঠাও</button>
   <h2 style="margin-top:16px">কীভাবে পাবে?</h2>
   <div class="step"><div class="n">১</div><div>Telegram-এ <code>@BotFather</code> খুঁজে <code>/newbot</code> পাঠাও, নাম দাও — Token পাবে</div></div>
@@ -364,6 +365,17 @@ function saveStudio(){saveSettings({studioName:$('#stName').value.trim()||'Sayed
  logoText:$('#stLogo').value.trim()});toast('সেভ হয়েছে ✅')}
 function saveTg(){saveSettings({tgToken:$('#tgToken').value.trim(),tgChat:$('#tgChat').value.trim()});
  toast('Telegram সেভ হয়েছে ✈')}
+async function findChatId(){saveTg();const s=settings();
+ if(!s.tgToken)return toast('আগে Bot Token বসাও');
+ toast('চ্যানেল খুঁজছি…');
+ try{const r=await fetch('https://api.telegram.org/bot'+s.tgToken+'/getUpdates');
+  const j=await r.json();if(!j.ok)return toast('ব্যর্থ: '+(j.description||'Token ভুল?'));
+  let found=null;for(const u of j.result){const m=u.channel_post||u.message;
+   if(m&&m.chat&&(m.chat.type==='channel'||m.chat.type==='supergroup'))found=m.chat}
+  if(!found)return toast('চ্যানেল পাইনি — চ্যানেলে নতুন একটা মেসেজ দিয়ে আবার চাপ দাও',5200);
+  $('#tgChat').value=found.id;saveTg();
+  toast('✅ চ্যানেল ID পেয়েছি: '+found.id+' ('+(found.title||'')+')',5200)}
+ catch(e){toast('ব্যর্থ: '+e.message)}}
 async function testTg(){saveTg();const s=settings();
  if(!s.tgToken||!s.tgChat)return toast('আগে Token আর Chat ID দাও');
  try{const r=await fetch('https://api.telegram.org/bot'+s.tgToken+'/sendMessage',
