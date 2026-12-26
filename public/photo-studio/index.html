@@ -227,19 +227,19 @@ async function renderHome(){renderTabs();tab='events';renderTabs();
   <input id="evName" placeholder="ইভেন্টের নাম (যেমন: রহিম ❤ ফাতেমার বিয়ে)">
   <input id="evDate" type="date">
   <input id="evPin" inputmode="numeric" placeholder="PIN (ঐচ্ছিক — দিলে গেস্টকে PIN লাগবে)">
-  <button onclick="createEvent()">ইভেন্ট বানাও + QR পাও</button></div>
+  <button onclick="makeEvent()">ইভেন্ট বানাও + QR পাও</button></div>
  <div class="card"><h2>আমার ইভেন্ট (${evs.length})</h2>
   ${evs.length?evs.map(e=>`<div class="ev" onclick="openEvent('${e.code}')">
     <div><b>${esc(e.name)}</b><div class="small">${esc(e.date||'')} · কোড ${e.code}${e.pinHash?' · 🔒 PIN':''}</div></div>
     <span class="pill">📷 ${e.photoCount||0}</span></div>`).join('')
    :'<p class="small">এখনো কোনো ইভেন্ট নেই। উপরে প্রথমটা বানাও।</p>'}
  </div>`}
-async function createEvent(){const name=$('#evName').value.trim();if(!name)return toast('ইভেন্টের নাম দাও');
+async function makeEvent(){try{const name=$('#evName').value.trim();if(!name)return toast('ইভেন্টের নাম দাও');
  const pin=$('#evPin').value.trim();const s=settings();
  const ev={code:code8(),owner:S.username,name,date:$('#evDate').value||'',
   pinHash:pin?await hash(pin):'',studioName:s.studioName||'Sayed Studio',
   photoCount:0,createdAt:Date.now()};
- await Store.createEvent(ev);toast('ইভেন্ট তৈরি ✅');openEvent(ev.code)}
+ await Store.createEvent(ev);toast('ইভেন্ট তৈরি ✅');openEvent(ev.code)}catch(e){toast('ত্রুটি: '+e.message)}}
 
 /* ===== Event detail: QR + upload + gallery ===== */
 const guestLink=code=>location.origin+location.pathname+'?event='+code;
