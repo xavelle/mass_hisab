@@ -67,6 +67,14 @@ code{background:rgba(212,175,55,.14);padding:1px 6px;border-radius:6px;color:#ff
 .card{backdrop-filter:blur(6px)}h1{font-size:38px}.hero{padding-top:30px}
 button{transition:transform .15s,box-shadow .15s}button:hover{box-shadow:0 8px 24px rgba(212,175,55,.4)}
 .ph img{transition:transform .25s}.ph:active img{transform:scale(1.04)}
+html[data-theme=rose]{--gold:#c98a7d;--gold2:#8a4b3a;--bg:#fdf6f2;--line:rgba(201,138,125,.45);--mut:#8a6a5f}
+html[data-theme=rose] body{color:#4a2c22;background:radial-gradient(110% 70% at 50% -10%,#f7e3d8,#fdf6f2 72%) fixed}
+html[data-theme=rose] .card{background:linear-gradient(165deg,#fff,#fdf0e9);box-shadow:0 14px 34px rgba(180,120,100,.22)}
+html[data-theme=rose] input,html[data-theme=rose] select,html[data-theme=rose] textarea{background:#fff;color:#4a2c22}
+html[data-theme=rose] .ev b{color:#4a2c22}html[data-theme=rose] .tabs{background:rgba(255,250,247,.97)}
+html[data-theme=maroon]{--gold:#d4af37;--gold2:#f3d9a4;--bg:#1a0508;--line:rgba(212,175,55,.4);--mut:#d8b8a8}
+html[data-theme=maroon] body{background:radial-gradient(110% 70% at 50% -10%,#4a0e18,#2a070d 45%,var(--bg) 78%) fixed}
+html[data-theme=maroon] .card{background:linear-gradient(165deg,rgba(74,14,24,.92),rgba(26,5,8,.96))}
 @media print{body{background:#fff}.tabs,button{display:none!important}}
 </style></head><body>
 <div class="wrap">
@@ -267,7 +275,7 @@ async function renderHome(){renderTabs();tab='events';renderTabs();
 async function makeEvent(){try{const name=$('#evName').value.trim();if(!name)return toast('ইভেন্টের নাম দাও');
  const pin=$('#evPin').value.trim();const s=settings();
  const ev={code:code8(),owner:S.username,name,date:$('#evDate').value||'',
-  pinHash:pin?await hash(pin):'',studioName:s.studioName||'Sayed Studio',expiry:$('#evExpiry').value||'',welcome:$('#evWelcome').value.trim(),proxyUrl:s.proxyUrl||'',
+  pinHash:pin?await hash(pin):'',studioName:s.studioName||'Sayed Studio',expiry:$('#evExpiry').value||'',welcome:$('#evWelcome').value.trim(),proxyUrl:s.proxyUrl||'',theme:s.theme||'black',
   photoCount:0,createdAt:Date.now()};
  await Store.createEvent(ev);toast('ইভেন্ট তৈরি ✅');openEvent(ev.code)}catch(e){toast('ত্রুটি: '+e.message)}}
 
@@ -405,6 +413,7 @@ async function sharePhoto(){const link=curEvent?guestLink(curEvent.code):locatio
   else{await navigator.clipboard.writeText(link);toast('লিংক কপি হয়েছে 🔗')}}catch(e){}}
 
 /* ===== Settings ===== */
+function applyTheme(t){document.documentElement.dataset.theme=t||'black'}
 function renderSettings(){renderTabs();const s=settings();
  $('#app').innerHTML=`
  <div class="card"><h2>⚙️ স্টুডিও সেটিংস</h2>
@@ -415,6 +424,11 @@ function renderSettings(){renderTabs();const s=settings();
   <label class="small">⬇ অরিজিনাল ডাউনলোড সার্ভার (Proxy URL, ঐচ্ছিক)</label>
   <input id="proxyUrl" value="${esc(s.proxyUrl||'')}" placeholder="https://sayed-studio-download.xxx.workers.dev">
   <p class="small">এটা বসালে কাস্টমার ডাউনলোডে Telegram থেকে অরিজিনাল ছবি/ভিডিও পাবে। না বসালে হালকা ডেমো কপি ডাউনলোড হবে।</p>
+  <label class="small">🎨 থিম (কাস্টমারও এটাই দেখবে)</label>
+  <select id="themeSel" onchange="applyTheme(this.value)">
+   <option value="black" ${s.theme==='black'||!s.theme?'selected':''}>১. কালো-সোনালি</option>
+   <option value="rose" ${s.theme==='rose'?'selected':''}>২. সাদা-রোজ গোল্ড</option>
+   <option value="maroon" ${s.theme==='maroon'?'selected':''}>৩. মেরুন-সোনালি</option></select>
   <button onclick="saveStudio()">সেভ করো</button>
   <button class="ghost" onclick="copyStudioLink()">🌐 আমার স্টুডিও পেজের লিংক কপি</button></div>
  <div class="card"><h2>✈ Telegram আর্কাইভ (ঐচ্ছিক, ফ্রি)</h2>
@@ -432,7 +446,7 @@ function renderSettings(){renderTabs();const s=settings();
  <div class="card"><p class="small">লগইন: <b>${esc(S.username)}</b>${LOCAL?' · ⚠ লোকাল মোড (এই ফোনেই ডাটা)':' · ✅ অনলাইন মোড'}</p></div>`}
 function saveStudio(){saveSettings({studioName:$('#stName').value.trim()||'Sayed Studio',
  logoText:$('#stLogo').value.trim(),logoOn:$('#logoOn').checked,centreWm:$('#centreWm').checked,
- proxyUrl:$('#proxyUrl').value.trim()});toast('সেভ হয়েছে ✅')}
+ proxyUrl:$('#proxyUrl').value.trim(),theme:$('#themeSel').value});applyTheme($('#themeSel').value);toast('সেভ হয়েছে ✅')}
 function copyStudioLink(){navigator.clipboard?.writeText(location.origin+location.pathname+'?studio='+encodeURIComponent(S.username));
  toast('স্টুডিও পেজের লিংক কপি হয়েছে 🌐')}
 function saveTg(){saveSettings({tgToken:$('#tgToken').value.trim(),tgChat:$('#tgChat').value.trim()});
@@ -462,7 +476,7 @@ async function renderGuest(code){
  $('#app').innerHTML='<div class="card center">ছবি লোড হচ্ছে…</div>';
  const e=await Store.getEvent(code);
  if(!e){$('#app').innerHTML='<div class="card center"><h2>ইভেন্ট পাওয়া যাচ্ছে না</h2><p class="small">QR কোডটা আবার স্ক্যান করো, বা ফটোগ্রাফারকে জিজ্ঞেস করো।</p></div>';return}
- if(e.studioName){$('#brand').textContent=e.studioName}
+ if(e.studioName){$('#brand').textContent=e.studioName}applyTheme(e.theme||settings().theme)
  curEvent=e;
  if(e.expiry&&new Date(e.expiry+'T23:59:59')<new Date()){
   $('#app').innerHTML='<div class="card center"><h2>⏰ এই ইভেন্টের মেয়াদ শেষ</h2><p class="small">ছবির জন্য ফটোগ্রাফারের সাথে যোগাযোগ করো।</p></div>';return}
@@ -609,7 +623,8 @@ async function renderStudioPage(user){$('#tabs').classList.add('hidden');
   :'<p class="small center">এখনো কোনো ইভেন্ট নেই।</p>'}</div>
  <p class="small center">✦ ${esc(name)} ✦</p>`}
 if(studioUser)renderStudioPage(studioUser);
-else if(uploadCode)renderUploader(uploadCode.toUpperCase());
+else applyTheme(settings().theme);
+if(uploadCode)renderUploader(uploadCode.toUpperCase());
 else if(guestCode)renderGuest(guestCode.toUpperCase());
 else if(S)renderHome();
 else renderAuth();
