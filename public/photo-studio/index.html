@@ -59,6 +59,14 @@ button:active{transform:scale(.985)}button:disabled{opacity:.55}
 .switch{display:flex;justify-content:space-between;align-items:center;padding:8px 0}
 .switch input{width:22px;height:22px;accent-color:#d4af37}
 code{background:rgba(212,175,55,.14);padding:1px 6px;border-radius:6px;color:#ffe9b8}
+.ph .fav,.ph .sel{position:absolute;top:5px;width:30px;height:30px;padding:0;margin:0;border-radius:50%;background:rgba(0,0,0,.72);border:1px solid var(--line);font-size:15px;box-shadow:none}
+.ph .fav{left:5px;color:#fff}.ph .fav.on{color:#ff5c7a;border-color:#ff5c7a}
+.ph .sel{right:5px;color:var(--gold2)}.ph .sel.on{background:var(--gold);color:#1c1503}
+.ph .play{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-size:34px;color:#fff;text-shadow:0 2px 14px #000;pointer-events:none}
+.viewer .nav{position:absolute;top:50%;transform:translateY(-50%);width:44px;height:44px;border-radius:50%;padding:0;font-size:22px;background:rgba(0,0,0,.6);color:var(--gold2);border:1px solid var(--line)}
+.card{backdrop-filter:blur(6px)}h1{font-size:38px}.hero{padding-top:30px}
+button{transition:transform .15s,box-shadow .15s}button:hover{box-shadow:0 8px 24px rgba(212,175,55,.4)}
+.ph img{transition:transform .25s}.ph:active img{transform:scale(1.04)}
 @media print{body{background:#fff}.tabs,button{display:none!important}}
 </style></head><body>
 <div class="wrap">
@@ -122,6 +130,7 @@ let S=JSON.parse(localStorage.getItem('studio_session')||'null'); // {username}
 let tab='events', curEvent=null, curPhotos=[], guestPhotos=[], guestFilter=null;
 const guestCode=new URLSearchParams(location.search).get('event');
 const uploadCode=new URLSearchParams(location.search).get('upload');
+const studioUser=new URLSearchParams(location.search).get('studio');
 const PRESETS={none:{label:'এডিট ছাড়া',filter:'none'},natural:{label:'Natural',filter:'contrast(1.05) saturate(1.08)'},bright:{label:'Bright',filter:'brightness(1.12) contrast(1.04) saturate(1.05)'},warm:{label:'Warm',filter:'sepia(.22) saturate(1.15) brightness(1.04)'},vivid:{label:'Vivid',filter:'saturate(1.35) contrast(1.1)'},bw:{label:'Black & White',filter:'grayscale(1) contrast(1.08)'}};
 let curPreset=localStorage.getItem('studio_preset')||'natural';
 
@@ -129,11 +138,17 @@ let curPreset=localStorage.getItem('studio_preset')||'natural';
 function loadImg(file){return new Promise((res,rej)=>{const u=URL.createObjectURL(file);const i=new Image();
  i.onload=()=>{URL.revokeObjectURL(u);res(i)};i.onerror=rej;i.src=u})}
 function drawWatermark(ctx,w,h,text){
+ const st=settings();if(st.logoOn===false)return;
  const fs=Math.max(18,Math.round(w*0.028));ctx.save();
  ctx.font='600 '+fs+'px Georgia,serif';ctx.textAlign='right';ctx.textBaseline='bottom';
  ctx.shadowColor='rgba(0,0,0,.75)';ctx.shadowBlur=6;
  ctx.fillStyle='rgba(243,217,164,.92)';
- ctx.fillText('✦ '+text,w-fs*0.7,h-fs*0.55);ctx.restore()}
+ ctx.fillText('✦ '+text,w-fs*0.7,h-fs*0.55);
+ if(st.centreWm){ctx.textAlign='center';ctx.textBaseline='middle';
+  ctx.font='600 '+Math.round(w*0.055)+'px Georgia,serif';
+  ctx.fillStyle='rgba(243,217,164,.28)';ctx.shadowBlur=0;
+  ctx.fillText('✦ '+text,w/2,h/2)}
+ ctx.restore()}
 function blurScore(img){ // Laplacian variance — কম মানে ঝাপসা
  const w=160,h=Math.max(1,Math.round(160*img.height/img.width));
  const c=document.createElement('canvas');c.width=w;c.height=h;const x=c.getContext('2d');
@@ -151,8 +166,8 @@ function render(img,maxDim,quality,wmText,preset){
 async function processPhoto(file,wmText,preset){
  const img=await loadImg(file);
  const blur=blurScore(img);
- let full=render(img,1280,.72,wmText,preset);
- for(const q of[.62,.52,.42]){if(full.length<680000)break;full=render(img,1152,q,wmText,preset)}
+ let full=render(img,900,.62,wmText,preset);
+ for(const q of[.52,.42]){if(full.length<380000)break;full=render(img,800,q,wmText,preset)}
  const thumb=render(img,420,.62,null,preset);
  const tgBlob=await new Promise(r=>{const sc=Math.min(1,1920/Math.max(img.width,img.height));
   const c=document.createElement('canvas');c.width=Math.round(img.width*sc);c.height=Math.round(img.height*sc);
@@ -160,11 +175,20 @@ async function processPhoto(file,wmText,preset){
   c.toBlob(r,'image/jpeg',.85)});
  return{full,thumb,blur,blurry:blur<60,tgBlob,w:img.width,h:img.height}}
 
+async function videoThumb(file){return new Promise(res=>{const v=document.createElement('video');
+ v.muted=true;v.playsInline=true;v.preload='metadata';const u=URL.createObjectURL(file);v.src=u;
+ v.onloadedmetadata=()=>{v.currentTime=Math.min(1,(v.duration||2)/2)};
+ v.onseeked=()=>{try{const sc=Math.min(1,640/Math.max(v.videoWidth,1));
+  const c=document.createElement('canvas');c.width=Math.round(v.videoWidth*sc);c.height=Math.round(v.videoHeight*sc);
+  c.getContext('2d').drawImage(v,0,0,c.width,c.height);URL.revokeObjectURL(u);res(c.toDataURL('image/jpeg',.62))}
+  catch(e){res('')}};
+ v.onerror=()=>res('');setTimeout(()=>res(''),8000)})}
+
 /* ===== Telegram আপলোড (আর্কাইভ; টোকেন কখনো কোডে/ডাটাবেসে নয়) ===== */
-async function telegramUpload(blob,caption){
+async function telegramUpload(blob,caption,filename){
  const s=settings();if(!s.tgToken||!s.tgChat)return null;
  const fd=new FormData();fd.append('chat_id',s.tgChat);fd.append('caption',caption);
- fd.append('document',blob,'photo-'+Date.now()+'.jpg');
+ fd.append('document',blob,filename||('photo-'+Date.now()+'.jpg'));
  const r=await fetch('https://api.telegram.org/bot'+s.tgToken+'/sendDocument',{method:'POST',body:fd});
  const j=await r.json();if(!j.ok)throw new Error(j.description||'Telegram error');
  return j.result.document.file_id}
@@ -230,6 +254,9 @@ async function renderHome(){renderTabs();tab='events';renderTabs();
   <input id="evName" placeholder="ইভেন্টের নাম (যেমন: রহিম ❤ ফাতেমার বিয়ে)">
   <input id="evDate" type="date">
   <input id="evPin" inputmode="numeric" placeholder="PIN (ঐচ্ছিক — দিলে গেস্টকে PIN লাগবে)">
+  <label class="small">মেয়াদ শেষের তারিখ (ঐচ্ছিক — এরপর গেস্ট ঢুকতে পারবে না)</label>
+  <input id="evExpiry" type="date">
+  <input id="evWelcome" placeholder="স্বাগত মেসেজ (ঐচ্ছিক — গেস্ট পেজে দেখাবে)">
   <button onclick="makeEvent()">ইভেন্ট বানাও + QR পাও</button></div>
  <div class="card"><h2>আমার ইভেন্ট (${evs.length})</h2>
   ${evs.length?evs.map(e=>`<div class="ev" onclick="openEvent('${e.code}')">
@@ -240,7 +267,7 @@ async function renderHome(){renderTabs();tab='events';renderTabs();
 async function makeEvent(){try{const name=$('#evName').value.trim();if(!name)return toast('ইভেন্টের নাম দাও');
  const pin=$('#evPin').value.trim();const s=settings();
  const ev={code:code8(),owner:S.username,name,date:$('#evDate').value||'',
-  pinHash:pin?await hash(pin):'',studioName:s.studioName||'Sayed Studio',
+  pinHash:pin?await hash(pin):'',studioName:s.studioName||'Sayed Studio',expiry:$('#evExpiry').value||'',welcome:$('#evWelcome').value.trim(),proxyUrl:s.proxyUrl||'',
   photoCount:0,createdAt:Date.now()};
  await Store.createEvent(ev);toast('ইভেন্ট তৈরি ✅');openEvent(ev.code)}catch(e){toast('ত্রুটি: '+e.message)}}
 
@@ -266,14 +293,14 @@ function renderEvent(){const e=curEvent,s=settings();
   <label class="small">🎨 এডিট প্রিসেট (সব ছবিতে লাগবে)</label>
   <select id="preset" onchange="curPreset=this.value;localStorage.setItem('studio_preset',this.value)">${Object.entries(PRESETS).map(([k,v])=>`<option value="${k}" ${k===curPreset?'selected':''}>${v.label}</option>`).join('')}</select>
   <button class="ghost" onclick="copyUploadLink()">👥 দ্বিতীয় ফটোগ্রাফারের আপলোড লিংক কপি</button>
-  <input type="file" id="files" accept="image/*" multiple>
+  <input type="file" id="files" accept="image/*,video/*" multiple>
   <div class="bar hidden" id="upbar"><i></i></div><div class="small" id="upmsg"></div>
   <button id="upbtn" onclick="uploadPhotos()">আপলোড শুরু করো</button>
  </div>
  <div class="card"><h2>🖼 ছবি (${curPhotos.length})</h2>
   ${curPhotos.length?'<div class="grid">'+curPhotos.map((p,i)=>`
    <div class="ph"><img loading="lazy" src="${p.thumb||p.full}" onclick="viewPhoto(curPhotos[${i}])">
-   ${p.blurry?'<span class="tag">⚠ ঝাপসা</span>':''}
+   ${p.blurry?'<span class="tag">⚠ ঝাপসা</span>':''}${p.type==='video'?'<span class="play">▶</span>':''}
    <button class="del" onclick="delPhoto('${p.id}')">✕</button></div>`).join('')+'</div>'
   :'<p class="small">এখনো ছবি নেই। উপরে আপলোড দাও।</p>'}
  </div>
@@ -318,6 +345,12 @@ async function uploadPhotos(){
   msg.textContent=`প্রসেস হচ্ছে ${i+1}/${files.length} — ${files[i].name}`;
   bar.firstElementChild.style.width=Math.round(i/files.length*100)+'%';
   try{if(seen.has(files[i].name)){dupN++;continue}seen.add(files[i].name);
+   if(files[i].type.startsWith('video/')){
+    const thumb=await videoThumb(files[i]);let tgFileId='';
+    try{const id=await telegramUpload(files[i],curEvent.name+' · '+curEvent.code,files[i].name);
+     if(id){tgFileId=id;tgN++}}catch(e){toast('Telegram ভিডিও ব্যর্থ: '+e.message)}
+    const ph={id:rid(),type:'video',full:thumb,thumb,blur:0,blurry:false,faces:[],tgFileId,ts:Date.now()+i,name:files[i].name};
+    ph.id=await Store.addPhoto(curEvent.code,ph)||ph.id;curPhotos.unshift(ph);ok++;continue}
    const p=await processPhoto(files[i],wm,curPreset);
    let faces=[];
    if(faceOn){try{const im=new Image();im.src=p.full;await im.decode();faces=await descriptorsOf(im)}
@@ -325,7 +358,7 @@ async function uploadPhotos(){
    let tgFileId='';
    try{const id=await telegramUpload(p.tgBlob,curEvent.name+' · '+curEvent.code);
     if(id){tgFileId=id;tgN++}}catch(e){console.warn('telegram',e);toast('Telegram আপলোড ব্যর্থ: '+e.message)}
-   const ph={id:rid(),full:p.full,thumb:p.thumb,blur:p.blur,blurry:p.blurry,
+   const ph={id:rid(),type:'photo',full:p.full,thumb:p.thumb,blur:p.blur,blurry:p.blurry,
     faces,tgFileId,ts:Date.now()+i,name:files[i].name};
    ph.id=await Store.addPhoto(curEvent.code,ph)||ph.id;
    curPhotos.unshift(ph);ok++;if(p.blurry)blurN++;
@@ -337,16 +370,41 @@ async function uploadPhotos(){
  btn.disabled=false;if(!uploadCode)setTimeout(renderEvent,900)}
 
 /* ===== Viewer / download ===== */
-function viewPhoto(p){$('#viewer').innerHTML=`
- <div class="viewer" onclick="if(event.target===this)closeViewer()">
-  <img src="${p.full}">
-  <div class="row" style="width:100%;max-width:420px">
-   <button onclick="downloadPhoto('${p.id}')">⬇ ডাউনলোড</button>
-   <button class="ghost" onclick="closeViewer()">বন্ধ করো</button></div>
- </div>`;window._viewing=p}
-function closeViewer(){$('#viewer').innerHTML=''}
-function downloadPhoto(id){const p=window._viewing;if(!p)return;
- const a=document.createElement('a');a.href=p.full;a.download='photo-'+(p.id||Date.now())+'.jpg';a.click()}
+let viewList=[],viewIdx=0;
+function viewPhoto(p,list){viewList=list||[p];viewIdx=Math.max(0,viewList.findIndex(x=>x.id===p.id));showViewer()}
+function showViewer(){const p=viewList[viewIdx];if(!p)return;window._viewing=p;
+ $('#viewer').innerHTML=`
+ <div class="viewer" id="vbox" onclick="if(event.target===this)closeViewer()">
+  ${p.type==='video'?'<div class="center"><div style="font-size:70px">▶</div><p class="small">ভিডিও — অরিজিনাল ডাউনলোড করে দেখো</p></div>':`<img src="${p.full}">`}
+  <button class="nav" style="left:10px" onclick="stepViewer(-1)">‹</button>
+  <button class="nav" style="right:10px" onclick="stepViewer(1)">›</button>
+  <div class="small">${viewIdx+1} / ${viewList.length} · সোয়াইপ করেও দেখা যাবে</div>
+  <div class="row" style="width:100%;max-width:460px">
+   <button onclick="downloadPhoto()">⬇ অরিজিনাল ডাউনলোড</button>
+   <button class="ghost" onclick="sharePhoto()">↗ শেয়ার</button>
+   <button class="ghost" onclick="closeViewer()">বন্ধ</button></div>
+ </div>`;
+ let sx=null;const vb=$('#vbox');
+ vb.ontouchstart=e=>sx=e.touches[0].clientX;
+ vb.ontouchend=e=>{if(sx===null)return;const dx=e.changedTouches[0].clientX-sx;
+  if(Math.abs(dx)>45)stepViewer(dx<0?1:-1);sx=null}}
+function stepViewer(d){viewIdx=(viewIdx+d+viewList.length)%viewList.length;showViewer()}
+function closeViewer(){$('#viewer').innerHTML='';stopSlideshow()}
+function proxyFor(p){const u=(curEvent&&curEvent.proxyUrl)||settings().proxyUrl||'';
+ return (u&&p.tgFileId)?u+(u.includes('?')?'&':'?')+'file_id='+encodeURIComponent(p.tgFileId):''}
+function countDownload(p){try{const k='studio_dl_'+(curEvent?curEvent.code:'');
+ const d=JSON.parse(localStorage.getItem(k)||'{}');d[p.id]=(d[p.id]||0)+1;localStorage.setItem(k,JSON.stringify(d))}catch(e){}
+ if(db&&curEvent&&!LOCAL){db.collection('studio_events').doc(curEvent.code).collection('photos').doc(p.id)
+  .update({downloads:firebase.firestore.FieldValue.increment(1)}).catch(()=>{})}}
+function downloadOne(p){countDownload(p);const px=proxyFor(p);
+ if(px){const a=document.createElement('a');a.href=px;a.download=p.name||'photo.jpg';a.click();return true}
+ if(p.type==='video'){toast('ভিডিওর অরিজিনাল পেতে ডাউনলোড সার্ভার (proxy) সেটআপ লাগবে',5200);return false}
+ const a=document.createElement('a');a.href=p.full;a.download=p.name||('photo-'+(p.id||Date.now())+'.jpg');a.click();return true}
+function downloadPhoto(){const p=window._viewing;if(p)downloadOne(p)}
+async function sharePhoto(){const link=curEvent?guestLink(curEvent.code):location.href;
+ const data={title:(curEvent?curEvent.name:'')+' — '+(curEvent&&curEvent.studioName||'Sayed Studio'),text:'আমাদের ছবি দেখো 📸',url:link};
+ try{if(navigator.share)await navigator.share(data);
+  else{await navigator.clipboard.writeText(link);toast('লিংক কপি হয়েছে 🔗')}}catch(e){}}
 
 /* ===== Settings ===== */
 function renderSettings(){renderTabs();const s=settings();
@@ -354,7 +412,13 @@ function renderSettings(){renderTabs();const s=settings();
  <div class="card"><h2>⚙️ স্টুডিও সেটিংস</h2>
   <label class="small">স্টুডিওর নাম</label><input id="stName" value="${esc(s.studioName||'Sayed Studio')}">
   <label class="small">ছবিতে লোগো লেখা</label><input id="stLogo" value="${esc(s.logoText||s.studioName||'Sayed Studio')}">
-  <button onclick="saveStudio()">সেভ করো</button></div>
+  <div class="switch"><span>🏷 ছবিতে লোগো</span><input type="checkbox" id="logoOn" ${s.logoOn===false?'':'checked'}></div>
+  <div class="switch"><span>💧 মাঝখানে হালকা ওয়াটারমার্ক</span><input type="checkbox" id="centreWm" ${s.centreWm?'checked':''}></div>
+  <label class="small">⬇ অরিজিনাল ডাউনলোড সার্ভার (Proxy URL, ঐচ্ছিক)</label>
+  <input id="proxyUrl" value="${esc(s.proxyUrl||'')}" placeholder="https://sayed-studio-download.xxx.workers.dev">
+  <p class="small">এটা বসালে কাস্টমার ডাউনলোডে Telegram থেকে অরিজিনাল ছবি/ভিডিও পাবে। না বসালে হালকা ডেমো কপি ডাউনলোড হবে।</p>
+  <button onclick="saveStudio()">সেভ করো</button>
+  <button class="ghost" onclick="copyStudioLink()">🌐 আমার স্টুডিও পেজের লিংক কপি</button></div>
  <div class="card"><h2>✈ Telegram আর্কাইভ (ঐচ্ছিক, ফ্রি)</h2>
   <p class="small">ছবির বড় কপি তোমার নিজের Telegram চ্যানেলে জমা থাকবে। টোকেন শুধু এই ফোনেই থাকে, কোথাও পাঠানো হয় না।</p>
   <label class="small">Bot Token</label><input id="tgToken" value="${esc(s.tgToken||'')}" placeholder="123456:ABC-DEF...">
@@ -369,7 +433,10 @@ function renderSettings(){renderTabs();const s=settings();
  </div>
  <div class="card"><p class="small">লগইন: <b>${esc(S.username)}</b>${LOCAL?' · ⚠ লোকাল মোড (এই ফোনেই ডাটা)':' · ✅ অনলাইন মোড'}</p></div>`}
 function saveStudio(){saveSettings({studioName:$('#stName').value.trim()||'Sayed Studio',
- logoText:$('#stLogo').value.trim()});toast('সেভ হয়েছে ✅')}
+ logoText:$('#stLogo').value.trim(),logoOn:$('#logoOn').checked,centreWm:$('#centreWm').checked,
+ proxyUrl:$('#proxyUrl').value.trim()});toast('সেভ হয়েছে ✅')}
+function copyStudioLink(){navigator.clipboard?.writeText(location.origin+location.pathname+'?studio='+encodeURIComponent(S.username));
+ toast('স্টুডিও পেজের লিংক কপি হয়েছে 🌐')}
 function saveTg(){saveSettings({tgToken:$('#tgToken').value.trim(),tgChat:$('#tgChat').value.trim()});
  toast('Telegram সেভ হয়েছে ✈')}
 async function findChatId(){saveTg();const s=settings();
@@ -399,6 +466,8 @@ async function renderGuest(code){
  if(!e){$('#app').innerHTML='<div class="card center"><h2>ইভেন্ট পাওয়া যাচ্ছে না</h2><p class="small">QR কোডটা আবার স্ক্যান করো, বা ফটোগ্রাফারকে জিজ্ঞেস করো।</p></div>';return}
  if(e.studioName){$('#brand').textContent=e.studioName}
  curEvent=e;
+ if(e.expiry&&new Date(e.expiry+'T23:59:59')<new Date()){
+  $('#app').innerHTML='<div class="card center"><h2>⏰ এই ইভেন্টের মেয়াদ শেষ</h2><p class="small">ছবির জন্য ফটোগ্রাফারের সাথে যোগাযোগ করো।</p></div>';return}
  if(e.pinHash&&sessionStorage.getItem('pin_'+code)!=='ok'){
   $('#app').innerHTML=`<div class="card center"><h2>🔒 ${esc(e.name)}</h2>
    <p class="small">ছবি দেখতে PIN দাও (ফটোগ্রাফারের কাছে পাবে)</p>
@@ -408,42 +477,97 @@ async function renderGuest(code){
 async function checkPin(){const pin=$('#pin').value.trim();
  if(await hash(pin)===curEvent.pinHash){sessionStorage.setItem('pin_'+curEvent.code,'ok');loadGuestPhotos()}
  else toast('PIN ভুল')}
+const guestInfo=()=>JSON.parse(localStorage.getItem('studio_guest')||'null');
 async function loadGuestPhotos(){
- guestPhotos=await Store.listPhotos(curEvent.code);guestFilter=null;renderSelfieGate()}
+ guestPhotos=await Store.listPhotos(curEvent.code);guestFilter=null;
+ if(!guestInfo())return renderGuestInfo();
+ renderSelfieGate();startGuestRefresh()}
+function renderGuestInfo(){
+ $('#app').innerHTML=`<div class="card center"><h2>${esc(curEvent.name)}</h2>
+ ${curEvent.welcome?`<p>${esc(curEvent.welcome)}</p>`:''}
+ <p class="small">ছবি দেখার আগে তোমার নাম আর মোবাইল নম্বর দাও</p>
+ <input id="gName" placeholder="তোমার নাম">
+ <input id="gMobile" inputmode="tel" placeholder="মোবাইল নম্বর">
+ <button onclick="saveGuestInfo()">ছবি দেখো 📸</button></div>
+ <div class="card center"><p>ধন্যবাদ! 🙏</p><p class="small">ছবিগুলো ভালো লাগলে বন্ধুদের সাথে শেয়ার করো।<br>✦ ${esc(curEvent.studioName||'Sayed Studio')} ✦</p>
+ <button class="ghost" onclick="sharePhoto()">↗ শেয়ার করো</button></div>`}
+function saveGuestInfo(){const name=$('#gName').value.trim(),mobile=$('#gMobile').value.trim();
+ if(!name||mobile.length<6)return toast('নাম আর মোবাইল নম্বর দাও');
+ localStorage.setItem('studio_guest',JSON.stringify({name,mobile}));renderSelfieGate();startGuestRefresh()}
+let guestTimer=null;
+function startGuestRefresh(){if(guestTimer)return;
+ guestTimer=setInterval(async()=>{if(!curEvent||document.hidden)return;
+  const fresh=await Store.listPhotos(curEvent.code);
+  if(fresh.length!==guestPhotos.length){guestPhotos=fresh;
+   toast('📸 নতুন ছবি এসেছে! মোট '+fresh.length+'টা');
+   if($('#selfie')===null)renderGuestGallery()}},30000)}
 function renderSelfieGate(){
  $('#app').innerHTML=`
  <div class="card center"><h2>${esc(curEvent.name)}</h2>
-  <div class="small">${esc(curEvent.date||'')} · মোট ${guestPhotos.length}টা ছবি</div>
+  ${curEvent.welcome?`<p>${esc(curEvent.welcome)}</p>`:''}
+  <div class="small">${esc(curEvent.date||'')} · মোট ${guestPhotos.length}টা ছবি${guestInfo()?' · স্বাগতম '+esc(guestInfo().name):''}</div>
   <div style="font-size:64px;margin:14px 0">🤳</div>
   <h2>তোমার ছবি খুঁজতে সেলফি দাও</h2>
   <p class="small">একটা সেলফি দিলে AI মুখ মিলিয়ে শুধু তোমার ছবিগুলোই দেখাবে। সেলফি কোথাও আপলোড হয় না, তোমার ফোনেই মেলানো হয়।</p>
+  <label class="small">🤳 সেলফি তুলে খুঁজো</label>
   <input type="file" id="selfie" accept="image/*" capture="user">
+  <label class="small">🖼 অথবা গ্যালারির ফটো দিয়ে খুঁজো</label>
+  <input type="file" id="photosearch" accept="image/*">
   <button id="facebtn" onclick="faceSearch()">আমার ছবি খুঁজো</button>
   <div class="small" id="facemsg"></div>
   <button class="ghost" onclick="renderGuestGallery()">সেলফি ছাড়া সব ছবি দেখো</button>
  </div>
- <p class="small center">✦ ${esc(curEvent.studioName||'Sayed Studio')} ✦</p>`}
+ <div class="card center"><p>ধন্যবাদ! 🙏</p><p class="small">ছবিগুলো ভালো লাগলে বন্ধুদের সাথে শেয়ার করো।<br>✦ ${esc(curEvent.studioName||'Sayed Studio')} ✦</p>
+ <button class="ghost" onclick="sharePhoto()">↗ শেয়ার করো</button></div>`}
+const favSet=()=>new Set(JSON.parse(localStorage.getItem('studio_favs_'+(curEvent?curEvent.code:''))||'[]'));
+let selSet=new Set();
+function toggleFav(id,ev){ev.stopPropagation();const f=favSet();
+ f.has(id)?f.delete(id):f.add(id);
+ localStorage.setItem('studio_favs_'+curEvent.code,JSON.stringify([...f]));renderGuestGallery()}
+function toggleSel(id,ev){ev.stopPropagation();
+ selSet.has(id)?selSet.delete(id):selSet.add(id);renderGuestGallery()}
+async function downloadSelected(){const list=(guestFilter||guestPhotos).filter(p=>selSet.has(p.id));
+ if(!list.length)return toast('আগে ছবি সিলেক্ট করো');
+ toast(list.length+'টা ডাউনলোড শুরু হচ্ছে…');
+ for(const p of list){downloadOne(p);await new Promise(r=>setTimeout(r,900))}}
+let slideTimer=null;
+function startSlideshow(){const list=(guestFilter||guestPhotos).filter(p=>p.type!=='video');
+ if(!list.length)return toast('ছবি নেই');viewPhoto(list[0],list);
+ slideTimer=setInterval(()=>stepViewer(1),3000);toast('▶ স্লাইডশো চলছে — বন্ধ করতে ✕ চাপো')}
+function stopSlideshow(){if(slideTimer){clearInterval(slideTimer);slideTimer=null}}
 function renderGuestGallery(){
- const list=guestFilter||guestPhotos;
+ const list=guestFilter||guestPhotos;const favs=favSet();
  $('#app').innerHTML=`
  <div class="card center"><h2>${esc(curEvent.name)}</h2>
-  <div class="small">${esc(curEvent.date||'')} · মোট ${guestPhotos.length}টা ছবি</div></div>
+  ${curEvent.welcome?`<p>${esc(curEvent.welcome)}</p>`:''}
+  <div class="small">${esc(curEvent.date||'')} · মোট ${guestPhotos.length}টা${guestInfo()?' · '+esc(guestInfo().name):''} · ❤️ পছন্দ ${favs.size}টা</div>
+  <div class="row"><button class="ghost" onclick="startSlideshow()">▶ স্লাইডশো</button>
+  <button class="ghost" onclick="sharePhoto()">↗ শেয়ার</button></div>
+  ${selSet.size?`<button onclick="downloadSelected()">⬇ সিলেক্ট করা ${selSet.size}টা ডাউনলোড</button>`:''}
+ </div>
  <div class="card"><h2>🤳 নিজের ছবি খুঁজো</h2>
   <p class="small">একটা সেলফি দাও — AI মুখ মিলিয়ে শুধু তোমার ছবিগুলো দেখাবে। সেলফি কোথাও আপলোড হয় না, তোমার ফোনেই মেলানো হয়।</p>
+  <label class="small">🤳 সেলফি তুলে</label>
   <input type="file" id="selfie" accept="image/*" capture="user">
+  <label class="small">🖼 অথবা ফটো দিয়ে</label>
+  <input type="file" id="photosearch" accept="image/*">
   <button id="facebtn" onclick="faceSearch()">আমার ছবি খুঁজো</button>
   <div class="small" id="facemsg"></div>
   ${guestFilter?'<button class="ghost" onclick="guestFilter=null;renderGuestGallery()">সব ছবি দেখো</button>':''}
  </div>
  <div class="card"><h2>${guestFilter?'🤳 তোমার ছবি':'🖼 সব ছবি'} (${list.length})</h2>
   ${list.length?'<div class="grid">'+list.map(p=>`
-   <div class="ph"><img loading="lazy" src="${p.thumb||p.full}" onclick="viewGuest('${p.id}')"></div>`).join('')+'</div>'
+   <div class="ph"><img loading="lazy" src="${p.thumb||p.full}" onclick="viewGuest('${p.id}')">
+   <button class="fav ${favs.has(p.id)?'on':''}" onclick="toggleFav('${p.id}',event)">${favs.has(p.id)?'❤️':'🤍'}</button>
+   <button class="sel ${selSet.has(p.id)?'on':''}" onclick="toggleSel('${p.id}',event)">${selSet.has(p.id)?'✓':'＋'}</button>
+   ${p.type==='video'?'<span class="play">▶</span>':''}</div>`).join('')+'</div>'
   :'<p class="small">এখনো ছবি আপলোড হয়নি। একটু পরে আবার দেখো।</p>'}
  </div>
- <p class="small center">✦ ${esc(curEvent.studioName||'Sayed Studio')} ✦</p>`}
-function viewGuest(id){const p=(guestFilter||guestPhotos).find(x=>x.id===id);if(p)viewPhoto(p)}
+ <div class="card center"><p>ধন্যবাদ! 🙏</p><p class="small">ছবিগুলো ভালো লাগলে বন্ধুদের সাথে শেয়ার করো।<br>✦ ${esc(curEvent.studioName||'Sayed Studio')} ✦</p>
+ <button class="ghost" onclick="sharePhoto()">↗ শেয়ার করো</button></div>`}
+function viewGuest(id){const list=guestFilter||guestPhotos;const p=list.find(x=>x.id===id);if(p)viewPhoto(p,list)}
 async function faceSearch(){
- const f=$('#selfie').files[0];if(!f)return toast('আগে সেলফি সিলেক্ট করো');
+ const f=($('#selfie')&&$('#selfie').files[0])||($('#photosearch')&&$('#photosearch').files[0]);if(!f)return toast('আগে সেলফি বা ফটো সিলেক্ট করো');
  const btn=$('#facebtn'),msg=$('#facemsg');btn.disabled=true;
  msg.textContent='AI লোড হচ্ছে… প্রথমবার একটু সময় লাগতে পারে';
  try{
@@ -472,10 +596,22 @@ async function renderUploader(code){$('#tabs').classList.add('hidden');
  <div class="switch"><span>🤳 মুখ চেনা</span><input type="checkbox" id="faceOn" checked></div>
  <label class="small">🎨 এডিট প্রিসেট</label>
  <select id="preset" onchange="curPreset=this.value;localStorage.setItem('studio_preset',this.value)">${Object.entries(PRESETS).map(([k,v])=>`<option value="${k}" ${k===curPreset?'selected':''}>${v.label}</option>`).join('')}</select>
- <input type="file" id="files" accept="image/*" multiple>
+ <input type="file" id="files" accept="image/*,video/*" multiple>
  <div class="bar hidden" id="upbar"><i></i></div><div class="small" id="upmsg"></div>
  <button id="upbtn" onclick="uploadPhotos()">আপলোড শুরু করো</button></div>`}
-if(uploadCode)renderUploader(uploadCode.toUpperCase());
+async function renderStudioPage(user){$('#tabs').classList.add('hidden');
+ $('#app').innerHTML='<div class="card center">লোড হচ্ছে…</div>';
+ const evs=await Store.listEvents(user.toLowerCase());
+ const name=(evs[0]&&evs[0].studioName)||'Sayed Studio';$('#brand').textContent=name;
+ $('#app').innerHTML=`<div class="card center"><h2>📸 ${esc(name)}</h2>
+  <p class="small">আমাদের ইভেন্টসমূহ — ছবি দেখতে ইভেন্টে চাপ দাও</p></div>
+ <div class="card">${evs.length?evs.map(e=>`<div class="ev" onclick="location.href='${guestLink(e.code)}'">
+   <div><b>${esc(e.name)}</b><div class="small">${esc(e.date||'')}</div></div>
+   <span class="pill">📷 ${e.photoCount||0}</span></div>`).join('')
+  :'<p class="small center">এখনো কোনো ইভেন্ট নেই।</p>'}</div>
+ <p class="small center">✦ ${esc(name)} ✦</p>`}
+if(studioUser)renderStudioPage(studioUser);
+else if(uploadCode)renderUploader(uploadCode.toUpperCase());
 else if(guestCode)renderGuest(guestCode.toUpperCase());
 else if(S)renderHome();
 else renderAuth();
