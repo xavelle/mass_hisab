@@ -281,12 +281,12 @@ async function makeEvent(){try{const name=$('#evName').value.trim();if(!name)ret
 
 /* ===== Event detail: QR + upload + gallery ===== */
 const guestLink=code=>location.origin+location.pathname+'?event='+code;
-async function openEvent(code){curEvent=await Store.getEvent(code);
- if(!curEvent)return toast('ইভেন্ট পাওয়া যাচ্ছে না');
+async function openEvent(code){try{localStorage.setItem('studio_open_event',code)}catch(e){}curEvent=await Store.getEvent(code);
+ if(!curEvent){try{localStorage.removeItem('studio_open_event')}catch(e){}toast('ইভেন্ট পাওয়া যাচ্ছে না');return renderHome()}
  curPhotos=await Store.listPhotos(code);renderEvent()}
 function renderEvent(){const e=curEvent,s=settings();
  $('#app').innerHTML=`
- <button class="ghost" onclick="renderHome()">← সব ইভেন্ট</button>
+ <button class="ghost" onclick="try{localStorage.removeItem('studio_open_event')}catch(e){}renderHome()">← সব ইভেন্ট</button>
  <div class="card center"><h2>${esc(e.name)}</h2>
   <div class="small">${esc(e.date||'')} · কোড <code>${e.code}</code>${e.pinHash?' · 🔒 PIN আছে':''}</div>
   <div id="qrbox"></div>
@@ -301,7 +301,7 @@ function renderEvent(){const e=curEvent,s=settings();
   <label class="small">🎨 এডিট প্রিসেট (সব ছবিতে লাগবে)</label>
   <select id="preset" onchange="curPreset=this.value;localStorage.setItem('studio_preset',this.value)">${Object.entries(PRESETS).map(([k,v])=>`<option value="${k}" ${k===curPreset?'selected':''}>${v.label}</option>`).join('')}</select>
   <button class="ghost" onclick="copyUploadLink()">👥 দ্বিতীয় ফটোগ্রাফারের আপলোড লিংক কপি</button>
-  <input type="file" id="files" accept="image/*,video/*" multiple>
+  <input type="file" id="files" accept="image/*,video/*" multiple onclick="try{sessionStorage.setItem('studio_picking','1')}catch(e){}" onchange="try{sessionStorage.removeItem('studio_picking')}catch(e){}var m=document.getElementById('upmsg');if(m&&this.files.length)m.textContent=this.files.length+'টা সিলেক্ট হয়েছে — এখন আপলোড শুরু করো চাপো'">
   <div class="bar hidden" id="upbar"><i></i></div><div class="small" id="upmsg"></div>
   <button id="upbtn" onclick="uploadPhotos()">আপলোড শুরু করো</button>
  </div>
@@ -662,7 +662,7 @@ async function renderUploader(code){$('#tabs').classList.add('hidden');
  <div class="switch"><span>🤳 মুখ চেনা</span><input type="checkbox" id="faceOn" checked></div>
  <label class="small">🎨 এডিট প্রিসেট</label>
  <select id="preset" onchange="curPreset=this.value;localStorage.setItem('studio_preset',this.value)">${Object.entries(PRESETS).map(([k,v])=>`<option value="${k}" ${k===curPreset?'selected':''}>${v.label}</option>`).join('')}</select>
- <input type="file" id="files" accept="image/*,video/*" multiple>
+ <input type="file" id="files" accept="image/*,video/*" multiple onclick="try{sessionStorage.setItem('studio_picking','1')}catch(e){}" onchange="try{sessionStorage.removeItem('studio_picking')}catch(e){}var m=document.getElementById('upmsg');if(m&&this.files.length)m.textContent=this.files.length+'টা সিলেক্ট হয়েছে — এখন আপলোড শুরু করো চাপো'">
  <div class="bar hidden" id="upbar"><i></i></div><div class="small" id="upmsg"></div>
  <button id="upbtn" onclick="uploadPhotos()">আপলোড শুরু করো</button></div>`}
 async function renderStudioPage(user){$('#tabs').classList.add('hidden');
@@ -680,7 +680,9 @@ if(studioUser)renderStudioPage(studioUser);
 else applyTheme(settings().theme);
 if(uploadCode)renderUploader(uploadCode.toUpperCase());
 else if(guestCode)renderGuest(guestCode.toUpperCase());
-else if(S)renderHome();
+else if(S){const savedEv=(()=>{try{return localStorage.getItem('studio_open_event')}catch(e){return null}})();
+ if(savedEv){openEvent(savedEv).then(()=>{try{if(sessionStorage.getItem('studio_picking')){sessionStorage.removeItem('studio_picking');toast('পেজটা আবার লোড হয়েছিল BOSS — একই ইভেন্টে ফিরিয়ে এনেছি। ছবি আবার সিলেক্ট করো, এবার ৫-১০টা করে দাও',6000)}}catch(e){}})}
+ else renderHome()}
 else renderAuth();
 </script>
 </body></html>
